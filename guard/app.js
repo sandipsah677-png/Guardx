@@ -1,7 +1,7 @@
 import {
   supabase, getSession, setSession, clearSession, applyUserTheme,
   loginUser, changeGuardxPassword,
-  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV, renderQrSvg, playAlertBeep
+  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV, renderQrSvg, playAlertBeep, renderLoadingSkeleton
 } from '../shared/supabase-client.js';
 import { buildTrendData, renderBarChart } from '../shared/charts.js';
 import { icon } from '../shared/icons.js';
@@ -11,6 +11,7 @@ const root = document.getElementById('app');
 
 const state = {
   user: getSession(ROLE),
+  loading: true,
   tab: 'dashboard',
   reportRange: 'Weekly',
   search: '',
@@ -57,6 +58,7 @@ async function loadData() {
   state.residents = res.data || [];
   state.gates = gat.data || [];
   state.blocked = blk.data || [];
+  state.loading = false;
   render();
 }
 
@@ -171,8 +173,8 @@ function renderDashboard() {
             </div>
           </div>
           <div style="display:flex;gap:8px">
-            <button class="btn btn-success btn-sm" data-approve-v="${v.id}">✔ Allow In</button>
-            <button class="btn btn-danger btn-sm" data-reject-v="${v.id}">✕ Reject</button>
+            <button class="btn btn-success btn-sm" data-approve-v="${v.id}">${icon('check', 14)} Allow In</button>
+            <button class="btn btn-danger btn-sm" data-reject-v="${v.id}">${icon('x', 14)} Reject</button>
           </div>
         </div>
       `).join('') || '<div class="empty-state">No visitors waiting for approval.</div>'}
@@ -189,15 +191,15 @@ function renderNewEntry() {
       <form id="visitor-entry-form">
         <div class="camera-box" style="margin-bottom:16px">
           ${state.capturedPhoto
-            ? `<img src="${state.capturedPhoto}" class="camera-preview" alt="Captured"><div class="badge badge-green" style="margin-bottom:8px">Photo Captured ✔</div>`
+            ? `<img src="${state.capturedPhoto}" class="camera-preview" alt="Captured"><div class="badge badge-green" style="margin-bottom:8px">Photo Captured</div>`
             : `<video id="cam-video" autoplay playsinline style="display:none;width:220px;height:165px;border-radius:12px;object-fit:cover;margin:0 auto 10px"></video>
-               <div id="cam-placeholder" style="font-size:36px;margin-bottom:6px">📸</div>`
+               <div id="cam-placeholder" class="empty-state-icon">${icon('camera', 22)}</div>`
           }
-          <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px">
-            <button type="button" class="btn btn-outline btn-sm" id="btn-start-cam">📷 Open Camera</button>
+          <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-start-cam">${icon('camera', 14)} Open Camera</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-snap-cam" style="display:none">Capture Photo</button>
             <label class="btn btn-outline btn-sm" style="cursor:pointer">
-              📁 Upload Photo
+              ${icon('upload', 14)} Upload Photo
               <input type="file" id="photo-file" accept="image/*" style="display:none">
             </label>
             ${state.capturedPhoto ? `<button type="button" class="btn btn-danger btn-sm" id="btn-clear-photo">Clear</button>` : ''}
@@ -244,8 +246,8 @@ function renderNewEntry() {
         <div class="form-group"><label class="form-label">Purpose of Visit</label><input class="form-control" name="purpose" placeholder="e.g. Parcel Delivery, Family Visit, Plumbing"></div>
 
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button type="submit" name="mode" value="Pending" class="btn btn-primary" style="flex:1">🔔 Request Resident Approval</button>
-          <button type="submit" name="mode" value="Inside" class="btn btn-success" style="flex:1">✔ Direct Entry (Inside)</button>
+          <button type="submit" name="mode" value="Pending" class="btn btn-primary" style="flex:1">${icon('bell', 15)} Request Resident Approval</button>
+          <button type="submit" name="mode" value="Inside" class="btn btn-success" style="flex:1">${icon('check', 15)} Direct Entry (Inside)</button>
         </div>
       </form>
     </div>
@@ -336,7 +338,7 @@ function renderQrScan() {
               ${state.qrResult.status === 'Inside' ? `<button class="btn btn-danger btn-sm" data-exit-v="${state.qrResult.id}">Mark Exit</button>` : ''}
             </div>
           </div>
-        ` : `<div class="qr-card"><div style="font-size:48px">📱</div><div style="font-weight:700;margin-top:8px">Ready to Scan Visitor QR Code</div></div>`}
+        ` : `<div class="qr-card"><div class="empty-state-icon">${icon('qr', 26)}</div><div style="font-weight:700;margin-top:6px">Ready to Scan Visitor QR Code</div></div>`}
       </div>
 
       <div class="card">
@@ -365,13 +367,13 @@ function renderReports() {
         <div class="card-title">Gate Shift Reports</div>
         <div class="tabs">${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}</div>
       </div>
-      ${renderBarChart(buildTrendData(state.visitors, state.reportRange), '#0c831f')}
+      ${renderBarChart(buildTrendData(state.visitors, state.reportRange), '#059669')}
       <div class="kpi-grid" style="margin-top:18px">
-        <div class="kpi-card"><div class="kpi-icon kpi-blue">👥</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-green">🟢</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-amber">🚪</div><div><div class="kpi-label">Exited</div><div class="kpi-value">${out}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 20)}</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('live', 20)}</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('logout', 20)}</div><div><div class="kpi-label">Exited</div><div class="kpi-value">${out}</div></div></div>
       </div>
-      <button class="btn btn-primary" id="btn-export">⬇ Download Shift CSV</button>
+      <button class="btn btn-primary" id="btn-export">${icon('download', 15)} Download Shift CSV</button>
     </div>
   `;
 }
@@ -410,7 +412,7 @@ function renderSettings() {
         <button class="btn btn-outline">Change Password</button>
       </form>
       <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--border)">
-        <span>🌙 Dark Mode</span>
+        <span style="display:inline-flex;align-items:center;gap:8px;font-weight:500">${icon('moon', 16)} Dark Mode</span>
         <label class="switch"><input type="checkbox" id="toggle-dark" ${dark ? 'checked' : ''}><span class="slider"></span></label>
       </div>
       <button class="btn btn-danger btn-block" id="btn-logout" style="margin-top:12px">Logout</button>
@@ -419,6 +421,7 @@ function renderSettings() {
 }
 
 function renderBody() {
+  if (state.loading) return renderLoadingSkeleton();
   switch (state.tab) {
     case 'dashboard': return renderDashboard();
     case 'new_entry': return renderNewEntry();
@@ -668,4 +671,4 @@ function bindEvents() {
   document.getElementById('btn-logout')?.addEventListener('click', () => { stopCamera(); clearSession(ROLE); state.user = null; render(); });
 }
 
-if (state.user) { setupRealtime(); loadData(); } else { render(); }
+if (state.user) { render(); setupRealtime(); loadData(); } else { render(); }

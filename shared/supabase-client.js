@@ -1,5 +1,6 @@
 // GUARDX Shared Supabase Client & Utilities
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+import { icon } from './icons.js';
 
 export const SUPABASE_URL = 'https://kkdpcyypwzoqikwscpom.supabase.co';
 // Publishable key (designed for public frontend usage with RLS)
@@ -87,10 +88,14 @@ export function showToast(message, type = 'info') {
     container.className = 'toast-container';
     document.body.appendChild(container);
   }
-  const icons = { success: '✅', error: '❌', info: '🔔' };
+  const icons = {
+    success: icon('checkCircle', 16),
+    error: icon('alertCircle', 16),
+    info: icon('info', 16)
+  };
   const el = document.createElement('div');
   el.className = `toast ${type}`;
-  el.innerHTML = `<span>${icons[type] || '🔔'}</span><span>${escapeHtml(message)}</span>`;
+  el.innerHTML = `<span style="display:inline-flex;color:${type === 'success' ? '#10b981' : type === 'error' ? '#ef4444' : '#f59e0b'}">${icons[type] || icons.info}</span><span>${escapeHtml(message)}</span>`;
   container.appendChild(el);
   setTimeout(() => el.remove(), 3500);
 }
@@ -218,4 +223,16 @@ export function playAlertBeep() {
     osc.start();
     osc.stop(ctx.currentTime + 0.18);
   } catch { /* ignore autoplay blocks */ }
+}
+
+export function renderLoadingSkeleton() {
+  return `
+    <div class="kpi-grid">
+      ${[1, 2, 3, 4].map(() => `<div class="kpi-card"><div class="skeleton" style="width:44px;height:44px;border-radius:12px"></div><div style="flex:1"><div class="skeleton" style="height:12px;width:65%;margin-bottom:8px"></div><div class="skeleton" style="height:24px;width:45%"></div></div></div>`).join('')}
+    </div>
+    <div class="card">
+      <div class="skeleton" style="height:18px;width:180px;margin-bottom:18px"></div>
+      <div class="skeleton" style="height:140px;width:100%"></div>
+    </div>
+  `;
 }

@@ -1,7 +1,7 @@
 import {
   supabase, getSession, setSession, clearSession, applyUserTheme,
   loginUser, createGuardxUser, changeGuardxPassword,
-  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV
+  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV, renderLoadingSkeleton
 } from '../shared/supabase-client.js';
 import { buildTrendData, renderBarChart } from '../shared/charts.js';
 import { icon } from '../shared/icons.js';
@@ -11,6 +11,7 @@ const root = document.getElementById('app');
 
 const state = {
   user: getSession(ROLE),
+  loading: true,
   tab: 'dashboard',
   reportRange: 'Weekly',
   notifFilter: 'All',
@@ -63,6 +64,7 @@ async function loadData() {
   state.blocked = blk.data || [];
   state.complaints = cmp.data || [];
   state.notifications = ntf.data || [];
+  state.loading = false;
   render();
 }
 
@@ -152,7 +154,7 @@ function renderDashboard() {
             ${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}
           </div>
         </div>
-        ${renderBarChart(trend, '#0c831f')}
+        ${renderBarChart(trend, '#059669')}
       </div>
       <div class="card">
         <div class="card-header"><div class="card-title">Quick Actions</div></div>
@@ -210,7 +212,7 @@ function renderVisitors(liveOnly = false) {
     <div class="card">
       <div class="toolbar">
         <input class="form-control search-input" id="search-box" placeholder="Search visitor, mobile, flat..." value="${escapeHtml(state.search)}">
-        <button class="btn btn-outline" id="btn-export">⬇ Export CSV</button>
+        <button class="btn btn-outline" id="btn-export">${icon('download', 15)} Export CSV</button>
       </div>
       <div class="table-wrap">
         <table>
@@ -248,13 +250,13 @@ function renderReports() {
           ${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}
         </div>
       </div>
-      ${renderBarChart(buildTrendData(state.visitors, state.reportRange), '#0f766e')}
+      ${renderBarChart(buildTrendData(state.visitors, state.reportRange), '#059669')}
       <div class="kpi-grid" style="margin-top:20px">
-        <div class="kpi-card"><div class="kpi-icon kpi-blue">👥</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-green">🏠</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-amber">🚪</div><div><div class="kpi-label">Out</div><div class="kpi-value">${out}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 20)}</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('home', 20)}</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('logout', 20)}</div><div><div class="kpi-label">Out</div><div class="kpi-value">${out}</div></div></div>
       </div>
-      <button class="btn btn-primary" id="btn-export">⬇ Download Report (CSV)</button>
+      <button class="btn btn-primary" id="btn-export">${icon('download', 15)} Download Report (CSV)</button>
     </div>
   `;
 }
@@ -350,13 +352,13 @@ function renderGates() {
       <div class="grid-auto" style="margin-bottom:16px">
         ${state.gates.map(g => `
           <div class="card" style="margin:0;display:flex;align-items:center;justify-content:space-between">
-            <div><div style="font-weight:800">🚧 ${escapeHtml(g.name)}</div><div style="margin-top:4px">${statusBadge(g.is_active ? 'Active' : 'Inactive')}</div></div>
+            <div><div style="font-weight:700;display:flex;align-items:center;gap:8px">${icon('gate', 16)} ${escapeHtml(g.name)}</div><div style="margin-top:6px">${statusBadge(g.is_active ? 'Active' : 'Inactive')}</div></div>
             <label class="switch"><input type="checkbox" data-toggle-gate="${g.id}" ${g.is_active ? 'checked' : ''}><span class="slider"></span></label>
           </div>
         `).join('')}
       </div>
-      <div style="padding:12px 16px;border-radius:12px;background:${allActive ? 'var(--accent-emerald-bg)' : 'var(--accent-amber-bg)'};font-weight:700;font-size:13px">
-        ℹ️ ${allActive ? 'All Gates are Active and Working Fine' : 'One or more gates are currently Inactive'}
+      <div style="padding:12px 16px;border-radius:12px;background:${allActive ? 'var(--accent-emerald-bg)' : 'var(--accent-amber-bg)'};font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px">
+        ${icon(allActive ? 'checkCircle' : 'alertCircle', 16)} ${allActive ? 'All Gates are Active and Working Fine' : 'One or more gates are currently Inactive'}
       </div>
     </div>
   `;
@@ -372,13 +374,13 @@ function renderNotifications() {
           <button class="tab-btn ${state.notifFilter === 'Unread' ? 'active' : ''}" data-nfilter="Unread">Unread</button>
         </div>
         <div style="display:flex;gap:8px">
-          <button class="btn btn-outline btn-sm" id="btn-send-alert">📢 Send Alert</button>
-          <button class="btn btn-primary btn-sm" id="btn-mark-read">Mark All as Read</button>
+          <button class="btn btn-outline btn-sm" id="btn-send-alert">${icon('send', 14)} Send Alert</button>
+          <button class="btn btn-primary btn-sm" id="btn-mark-read">${icon('check', 14)} Mark All Read</button>
         </div>
       </div>
       ${list.map(n => `
-        <div style="padding:12px;border-radius:12px;margin-bottom:8px;background:${n.is_read ? 'var(--surface-alt)' : 'var(--primary-light)'};border:1px solid var(--border);display:flex;justify-content:space-between;gap:10px">
-          <div><div style="font-weight:700">🔔 ${escapeHtml(n.title)}</div><div style="font-size:13px;color:var(--text-muted)">${escapeHtml(n.message)}</div></div>
+        <div style="padding:13px 14px;border-radius:12px;margin-bottom:8px;background:${n.is_read ? 'var(--surface-subtle)' : 'var(--primary-light)'};border:1px solid var(--border);display:flex;justify-content:space-between;gap:10px">
+          <div><div style="font-weight:600;display:flex;align-items:center;gap:7px">${icon('bell', 14)} ${escapeHtml(n.title)}</div><div style="font-size:13px;color:var(--text-muted);margin-top:2px">${escapeHtml(n.message)}</div></div>
           <div style="font-size:11.5px;color:var(--text-muted)">${formatTime(n.created_at)}</div>
         </div>
       `).join('') || '<div class="empty-state">No notifications.</div>'}
@@ -406,7 +408,7 @@ function renderSettings() {
           <button class="btn btn-outline">Change Password</button>
         </form>
         <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--border)">
-          <span>🌙 Dark Mode</span>
+          <span style="display:inline-flex;align-items:center;gap:8px;font-weight:500">${icon('moon', 16)} Dark Mode</span>
           <label class="switch"><input type="checkbox" id="toggle-dark" ${dark ? 'checked' : ''}><span class="slider"></span></label>
         </div>
         <button class="btn btn-danger btn-block" id="btn-logout" style="margin-top:10px">Logout</button>
@@ -416,6 +418,7 @@ function renderSettings() {
 }
 
 function renderBody() {
+  if (state.loading) return renderLoadingSkeleton();
   switch (state.tab) {
     case 'dashboard': return renderDashboard();
     case 'visitors': return renderVisitors(false);
@@ -715,4 +718,4 @@ function bindEvents() {
   document.getElementById('btn-logout')?.addEventListener('click', () => { clearSession(ROLE); state.user = null; render(); });
 }
 
-if (state.user) { setupRealtime(); loadData(); } else { render(); }
+if (state.user) { render(); setupRealtime(); loadData(); } else { render(); }

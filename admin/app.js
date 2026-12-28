@@ -1,7 +1,7 @@
 import {
   supabase, getSession, setSession, clearSession, applyUserTheme,
   loginUser, createGuardxUser, changeGuardxPassword,
-  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV
+  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV, renderLoadingSkeleton
 } from '../shared/supabase-client.js';
 import { buildTrendData, renderBarChart } from '../shared/charts.js';
 import { icon } from '../shared/icons.js';
@@ -11,6 +11,7 @@ const root = document.getElementById('app');
 
 const state = {
   user: getSession(ROLE),
+  loading: true,
   tab: 'dashboard',
   reportRange: 'Weekly',
   notifFilter: 'All',
@@ -63,6 +64,7 @@ async function loadAllData() {
   state.notifications = ntf.data || [];
   state.payments = pay.data || [];
   state.complaints = cmp.data || [];
+  state.loading = false;
   render();
 }
 
@@ -168,7 +170,7 @@ function renderDashboard() {
             ${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}
           </div>
         </div>
-        ${renderBarChart(trend, '#0c831f')}
+        ${renderBarChart(trend, '#059669')}
       </div>
 
       <div class="card">
@@ -319,7 +321,7 @@ function renderVisitors(liveOnly = false) {
     <div class="card">
       <div class="toolbar">
         <input class="form-control search-input" id="search-box" placeholder="Search visitor, mobile, flat..." value="${escapeHtml(state.search)}">
-        <button class="btn btn-outline" id="btn-export-visitors">⬇ Export CSV</button>
+        <button class="btn btn-outline" id="btn-export-visitors">${icon('download', 15)} Export CSV</button>
       </div>
       <div class="table-wrap">
         <table>
@@ -358,13 +360,13 @@ function renderReports() {
           ${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}
         </div>
       </div>
-      ${renderBarChart(trend, '#1246a8')}
+      ${renderBarChart(trend, '#059669')}
       <div class="kpi-grid" style="margin-top:20px;margin-bottom:16px">
-        <div class="kpi-card"><div class="kpi-icon kpi-blue">👥</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-green">🏠</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-amber">🚪</div><div><div class="kpi-label">Exited (Out)</div><div class="kpi-value">${out}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 20)}</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('home', 20)}</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
+        <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('logout', 20)}</div><div><div class="kpi-label">Exited (Out)</div><div class="kpi-value">${out}</div></div></div>
       </div>
-      <button class="btn btn-primary" id="btn-export-visitors">⬇ Download Full CSV Report</button>
+      <button class="btn btn-primary" id="btn-export-visitors">${icon('download', 15)} Download Full CSV Report</button>
     </div>
   `;
 }
@@ -413,9 +415,9 @@ function renderGates() {
         ${state.gates.map(g => `
           <div class="card" style="margin:0;display:flex;align-items:center;justify-content:space-between;gap:12px">
             <div>
-              <div style="font-weight:800;font-size:15px">🚧 ${escapeHtml(g.name)}</div>
-              <div style="font-size:12px;color:var(--text-muted)">${escapeHtml(societyName(g.society_id))}</div>
-              <div style="margin-top:6px">${statusBadge(g.is_active ? 'Active' : 'Inactive')}</div>
+              <div style="font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px">${icon('gate', 16)} ${escapeHtml(g.name)}</div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${escapeHtml(societyName(g.society_id))}</div>
+              <div style="margin-top:8px">${statusBadge(g.is_active ? 'Active' : 'Inactive')}</div>
             </div>
             <label class="switch">
               <input type="checkbox" data-toggle-gate="${g.id}" ${g.is_active ? 'checked' : ''}>
@@ -432,8 +434,8 @@ function renderBilling() {
   const revenue = state.payments.filter(p => p.status === 'Paid').reduce((a, b) => a + Number(b.amount || 0), 0);
   return `
     <div class="kpi-grid">
-      <div class="kpi-card"><div class="kpi-icon kpi-green">₹</div><div><div class="kpi-label">Collected Revenue</div><div class="kpi-value">₹${revenue.toLocaleString('en-IN')}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-amber">⏳</div><div><div class="kpi-label">Pending Invoices</div><div class="kpi-value">${state.payments.filter(p => p.status !== 'Paid').length}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('card', 20)}</div><div><div class="kpi-label">Collected Revenue</div><div class="kpi-value">₹${revenue.toLocaleString('en-IN')}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('clock', 20)}</div><div><div class="kpi-label">Pending Invoices</div><div class="kpi-value">${state.payments.filter(p => p.status !== 'Paid').length}</div></div></div>
     </div>
     <div class="card">
       <div class="card-header">
@@ -471,14 +473,14 @@ function renderNotifications() {
           <button class="tab-btn ${state.notifFilter === 'Unread' ? 'active' : ''}" data-nfilter="Unread">Unread</button>
         </div>
         <div style="display:flex;gap:8px">
-          <button class="btn btn-outline btn-sm" id="btn-send-broadcast">📢 Send Broadcast</button>
-          <button class="btn btn-primary btn-sm" id="btn-mark-read">Mark All as Read</button>
+          <button class="btn btn-outline btn-sm" id="btn-send-broadcast">${icon('send', 14)} Send Broadcast</button>
+          <button class="btn btn-primary btn-sm" id="btn-mark-read">${icon('check', 14)} Mark All Read</button>
         </div>
       </div>
       ${list.map(n => `
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;padding:12px;border-radius:12px;margin-bottom:8px;background:${n.is_read ? 'var(--surface-alt)' : 'var(--primary-light)'};border:1px solid var(--border)">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;padding:13px 14px;border-radius:12px;margin-bottom:8px;background:${n.is_read ? 'var(--surface-subtle)' : 'var(--primary-light)'};border:1px solid var(--border)">
           <div>
-            <div style="font-weight:700;font-size:14px">🔔 ${escapeHtml(n.title)} ${!n.is_read ? '<span class="badge badge-red">New</span>' : ''}</div>
+            <div style="font-weight:600;font-size:14px;display:flex;align-items:center;gap:7px">${icon('bell', 14)} ${escapeHtml(n.title)} ${!n.is_read ? '<span class="badge badge-red">New</span>' : ''}</div>
             <div style="font-size:13px;color:var(--text-muted);margin-top:2px">${escapeHtml(n.message)}</div>
           </div>
           <div style="font-size:11.5px;color:var(--text-muted);white-space:nowrap">${formatTime(n.created_at)}</div>
@@ -509,7 +511,7 @@ function renderSettings() {
           <button class="btn btn-outline">Change Password</button>
         </form>
         <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--border)">
-          <span>🌙 Dark Mode</span>
+          <span style="display:inline-flex;align-items:center;gap:8px;font-weight:500">${icon('moon', 16)} Dark Mode</span>
           <label class="switch"><input type="checkbox" id="toggle-dark" ${dark ? 'checked' : ''}><span class="slider"></span></label>
         </div>
         <div style="padding-top:12px;border-top:1px solid var(--border)">
@@ -521,6 +523,7 @@ function renderSettings() {
 }
 
 function renderTabBody() {
+  if (state.loading) return renderLoadingSkeleton();
   switch (state.tab) {
     case 'dashboard': return renderDashboard();
     case 'societies': return renderSocieties();
@@ -1011,6 +1014,7 @@ function bindEvents() {
 }
 
 if (state.user) {
+  render();
   setupRealtime();
   loadAllData();
 } else {

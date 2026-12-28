@@ -1,7 +1,7 @@
 import {
   supabase, getSession, setSession, clearSession, applyUserTheme,
   loginUser, changeGuardxPassword,
-  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, playAlertBeep
+  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, playAlertBeep, renderLoadingSkeleton
 } from '../shared/supabase-client.js';
 import { icon } from '../shared/icons.js';
 
@@ -10,6 +10,7 @@ const root = document.getElementById('app');
 
 const state = {
   user: getSession(ROLE),
+  loading: true,
   tab: 'dashboard',
   search: '',
   visitors: [],
@@ -44,6 +45,7 @@ async function loadData(showPendingAlert = false) {
   state.visitors = vis.data || [];
   state.complaints = cmp.data || [];
   state.notifications = ntf.data || [];
+  state.loading = false;
 
   if (showPendingAlert) {
     const pending = state.visitors.find(v => v.status === 'Pending');
@@ -264,8 +266,8 @@ function renderNotifications() {
         <button class="btn btn-primary btn-sm" id="btn-mark-read">Mark All as Read</button>
       </div>
       ${state.notifications.map(n => `
-        <div style="padding:12px;border-radius:12px;margin-bottom:8px;background:${n.is_read ? 'var(--surface-alt)' : 'var(--primary-light)'};border:1px solid var(--border);display:flex;justify-content:space-between;gap:10px">
-          <div><div style="font-weight:700">🔔 ${escapeHtml(n.title)} ${!n.is_read ? '<span class="badge badge-red">New</span>' : ''}</div><div style="font-size:13px;color:var(--text-muted)">${escapeHtml(n.message)}</div></div>
+        <div style="padding:13px 14px;border-radius:12px;margin-bottom:8px;background:${n.is_read ? 'var(--surface-subtle)' : 'var(--primary-light)'};border:1px solid var(--border);display:flex;justify-content:space-between;gap:10px">
+          <div><div style="font-weight:600;display:flex;align-items:center;gap:7px">${icon('bell', 14)} ${escapeHtml(n.title)} ${!n.is_read ? '<span class="badge badge-red">New</span>' : ''}</div><div style="font-size:13px;color:var(--text-muted);margin-top:2px">${escapeHtml(n.message)}</div></div>
           <div style="font-size:11.5px;color:var(--text-muted)">${formatTime(n.created_at)}</div>
         </div>
       `).join('') || '<div class="empty-state">No notifications.</div>'}
@@ -305,20 +307,20 @@ function renderSettings() {
   return `
     <div class="card" style="max-width:520px">
       <div class="card-title" style="margin-bottom:14px">App Settings</div>
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border)">
-        <span>🔔 Push Notifications</span>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--border)">
+        <span style="display:inline-flex;align-items:center;gap:8px;font-weight:500">${icon('bell', 16)} Push Notifications</span>
         <label class="switch"><input type="checkbox" data-setting="push_notifications" ${s.push_notifications !== false ? 'checked' : ''}><span class="slider"></span></label>
       </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border)">
-        <span>🔊 Sound Alert</span>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--border)">
+        <span style="display:inline-flex;align-items:center;gap:8px;font-weight:500">${icon('volume', 16)} Sound Alert</span>
         <label class="switch"><input type="checkbox" data-setting="sound_alert" ${s.sound_alert !== false ? 'checked' : ''}><span class="slider"></span></label>
       </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border)">
-        <span>🌙 Dark Mode</span>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--border)">
+        <span style="display:inline-flex;align-items:center;gap:8px;font-weight:500">${icon('moon', 16)} Dark Mode</span>
         <label class="switch"><input type="checkbox" data-setting="dark_mode" ${s.dark_mode ? 'checked' : ''}><span class="slider"></span></label>
       </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border)">
-        <span>🌐 Language</span>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--border)">
+        <span style="display:inline-flex;align-items:center;gap:8px;font-weight:500">${icon('globe', 16)} Language</span>
         <select class="form-control" id="lang-select" style="width:auto">
           <option ${s.language === 'English' ? 'selected' : ''}>English</option>
           <option ${s.language === 'Hindi' ? 'selected' : ''}>Hindi</option>
@@ -335,16 +337,16 @@ function renderLiveAlertModal() {
   return `
     <div class="modal-overlay" id="alert-overlay">
       <div class="modal">
-        <div class="modal-head alert-red"><strong>🔔 New Visitor Alert</strong><button class="icon-btn" id="close-alert" style="background:rgba(255,255,255,0.2);color:#fff;border:none">✕</button></div>
+        <div class="modal-head alert-red"><strong style="display:inline-flex;align-items:center;gap:8px">${icon('bell', 16)} New Visitor Alert</strong><button class="icon-btn" id="close-alert" style="background:rgba(255,255,255,0.2);color:#fff;border:none">${icon('x', 16)}</button></div>
         <div class="modal-body" style="text-align:center">
-          <div style="display:flex;justify-content:center;margin-bottom:12px">${avatarHtml(v.visitor_name, v.photo_url, 96)}</div>
+          <div style="display:flex;justify-content:center;margin-bottom:12px">${avatarHtml(v.visitor_name, v.photo_url, 92)}</div>
           <h2 style="font-size:20px;font-weight:800">${escapeHtml(v.visitor_name)}</h2>
           <p style="font-size:14px;color:var(--text-muted)">${escapeHtml(v.category)}${v.delivery_company ? ` (${escapeHtml(v.delivery_company)})` : ''}</p>
-          <p style="font-size:13.5px;font-weight:700;color:var(--primary);margin:6px 0">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)} · 🕒 ${formatTime(v.entry_time)}</p>
-          <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px">Purpose: ${escapeHtml(v.purpose || 'Gate Entry')}</p>
+          <p style="font-size:13.5px;font-weight:600;color:var(--primary);margin:6px 0;display:inline-flex;align-items:center;gap:6px">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)} · ${icon('clock', 14)} ${formatTime(v.entry_time)}</p>
+          <p style="font-size:13px;color:var(--text-muted);margin-bottom:18px">Purpose: ${escapeHtml(v.purpose || 'Gate Entry')}</p>
           <div style="display:flex;gap:10px">
-            <button class="btn btn-success" style="flex:1" data-approve-v="${v.id}">✔ Approve Entry</button>
-            <button class="btn btn-danger" style="flex:1" data-reject-v="${v.id}">✕ Reject</button>
+            <button class="btn btn-success" style="flex:1" data-approve-v="${v.id}">${icon('check', 15)} Approve Entry</button>
+            <button class="btn btn-danger" style="flex:1" data-reject-v="${v.id}">${icon('x', 15)} Reject</button>
           </div>
         </div>
       </div>
@@ -353,6 +355,7 @@ function renderLiveAlertModal() {
 }
 
 function renderBody() {
+  if (state.loading) return renderLoadingSkeleton();
   switch (state.tab) {
     case 'dashboard': return renderDashboard();
     case 'visitors': return renderVisitors();
@@ -547,4 +550,4 @@ function bindEvents() {
   document.getElementById('btn-logout')?.addEventListener('click', () => { clearSession(ROLE); state.user = null; render(); });
 }
 
-if (state.user) { setupRealtime(); loadData(true); } else { render(); }
+if (state.user) { render(); setupRealtime(); loadData(true); } else { render(); }

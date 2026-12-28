@@ -41,18 +41,18 @@ export function buildTrendData(visitors, range = 'Weekly') {
   return days.map((label, i) => ({ label, value: counts[i] }));
 }
 
-export function renderBarChart(items, color = '#0c831f') {
+export function renderBarChart(items, color = '#059669') {
   const maxVal = Math.max(4, ...items.map(i => i.value));
   const bars = items
     .map(item => {
       const pct = Math.max(8, Math.round((item.value / maxVal) * 100));
       return `
-        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:34px">
-          <div style="font-size:11px;font-weight:700;color:var(--text-muted)">${item.value}</div>
-          <div style="width:100%;max-width:32px;height:130px;background:var(--surface-alt);border-radius:10px;display:flex;align-items:flex-end;overflow:hidden;border:1px solid var(--border)">
-            <div style="width:100%;height:${pct}%;background:linear-gradient(180deg,${color},#22c55e);border-radius:9px 9px 0 0;transition:height .35s ease"></div>
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;min-width:34px">
+          <div style="font-size:11px;font-weight:600;color:var(--text-muted);font-variant-numeric:tabular-nums">${item.value}</div>
+          <div style="width:100%;max-width:30px;height:132px;background:var(--surface-alt);border-radius:9px;display:flex;align-items:flex-end;overflow:hidden">
+            <div style="width:100%;height:${pct}%;background:${color};border-radius:8px 8px 0 0;transition:height .4s cubic-bezier(0.16,1,0.3,1)"></div>
           </div>
-          <div style="font-size:11.5px;font-weight:600;color:var(--text-muted)">${item.label}</div>
+          <div style="font-size:11.5px;font-weight:500;color:var(--text-muted)">${item.label}</div>
         </div>
       `;
     })
