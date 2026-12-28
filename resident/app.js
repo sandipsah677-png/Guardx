@@ -3,6 +3,7 @@ import {
   loginUser, changeGuardxPassword,
   showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, playAlertBeep
 } from '../shared/supabase-client.js';
+import { icon } from '../shared/icons.js';
 
 const ROLE = 'resident';
 const root = document.getElementById('app');
@@ -22,13 +23,13 @@ const state = {
 applyUserTheme(state.user);
 
 const NAV = [
-  { id: 'dashboard', label: 'Resident Home', icon: '🏠' },
-  { id: 'visitors', label: 'Visitor History', icon: '📋' },
-  { id: 'deliveries', label: 'Delivery History', icon: '📦' },
-  { id: 'complaint', label: 'Raise Complaint', icon: '📩' },
-  { id: 'notifications', label: 'Notifications', icon: '🔔' },
-  { id: 'profile', label: 'Profile Settings', icon: '👤' },
-  { id: 'settings', label: 'App Settings', icon: '⚙️' }
+  { id: 'dashboard', label: 'Resident Home', icon: 'home' },
+  { id: 'visitors', label: 'Visitor History', icon: 'clipboard' },
+  { id: 'deliveries', label: 'Delivery History', icon: 'package' },
+  { id: 'complaint', label: 'Raise Complaint', icon: 'message' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell' },
+  { id: 'profile', label: 'Profile Settings', icon: 'user' },
+  { id: 'settings', label: 'App Settings', icon: 'settings' }
 ];
 
 async function loadData(showPendingAlert = false) {
@@ -78,7 +79,7 @@ function renderLogin() {
     <div class="login-shell">
       <div class="login-card">
         <div class="login-brand">
-          <div class="login-logo">🏠</div>
+          <div class="login-logo">${icon('home', 28)}</div>
           <h1>Society Resident</h1>
           <p>Know Who Came · View Details · Stay Secure</p>
         </div>
@@ -122,18 +123,18 @@ function renderDashboard() {
   return `
     <div class="flat-banner">
       <div>
-        <div style="font-size:12.5px;opacity:.85;font-weight:600">MY FLAT · ${escapeHtml(state.user.society_name || 'GUARDX Society')}</div>
-        <div style="font-size:24px;font-weight:800;margin-top:2px">🏠 ${escapeHtml(flatLabel)}</div>
-        <div style="font-size:13px;opacity:.9">${escapeHtml(state.user.full_name)}</div>
+        <div style="font-size:12px;opacity:.78;font-weight:700;text-transform:uppercase;letter-spacing:.05em">${icon('mapPin', 13)} MY FLAT · ${escapeHtml(state.user.society_name || 'GUARDX Society')}</div>
+        <div style="font-size:23px;font-weight:800;letter-spacing:-.025em;margin-top:2px">${escapeHtml(flatLabel)}</div>
+        <div style="font-size:13px;opacity:.82">${escapeHtml(state.user.full_name)}</div>
       </div>
-      ${pending.length ? `<button class="btn btn-danger" id="btn-open-pending">🔔 ${pending.length} Pending Visitor Alert!</button>` : `<span class="badge badge-green" style="background:rgba(255,255,255,0.2);color:#fff">✔ All Clear</span>`}
+      ${pending.length ? `<button class="btn btn-danger" id="btn-open-pending">${icon('bell', 16)} ${pending.length} Pending Visitor Alert!</button>` : `<span class="badge badge-green">${icon('check', 13)} Gate Protected</span>`}
     </div>
 
     <div class="quick-grid" style="margin-bottom:20px">
-      <button class="quick-tile" data-nav="visitors"><span class="tile-icon">👥</span>Live Visitors (${liveCount})</button>
-      <button class="quick-tile" data-nav="visitors"><span class="tile-icon">🕒</span>Visitor History (${state.visitors.length})</button>
-      <button class="quick-tile" data-nav="deliveries"><span class="tile-icon">📦</span>Delivery History (${deliveries.length})</button>
-      <button class="quick-tile" data-nav="complaint"><span class="tile-icon">📩</span>Raise Complaint</button>
+      <button class="quick-tile" data-nav="visitors"><span class="tile-icon">${icon('live', 20)}</span>Live Visitors (${liveCount})</button>
+      <button class="quick-tile" data-nav="visitors"><span class="tile-icon">${icon('clock', 20)}</span>History (${state.visitors.length})</button>
+      <button class="quick-tile" data-nav="deliveries"><span class="tile-icon">${icon('package', 20)}</span>Deliveries (${deliveries.length})</button>
+      <button class="quick-tile" data-nav="complaint"><span class="tile-icon">${icon('message', 20)}</span>Raise Complaint</button>
     </div>
 
     <div class="card">
@@ -374,37 +375,37 @@ function render() {
       <div class="sidebar-backdrop" id="backdrop"></div>
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
-          <div class="sidebar-badge">🏠</div>
+          <div class="sidebar-badge">${icon('home', 20)}</div>
           <div><div class="sidebar-title">Resident App</div><div class="sidebar-sub">${escapeHtml(state.user.block_name || '')} - ${escapeHtml(state.user.flat_number || '')}</div></div>
         </div>
         <nav class="sidebar-nav">
           ${NAV.map(n => `
             <button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}">
-              <span class="nav-icon">${n.icon}</span><span>${n.label}</span>
+              <span class="nav-icon">${icon(n.icon, 17)}</span><span>${n.label}</span>
               ${n.id === 'notifications' && unread ? `<span class="nav-pill">${unread}</span>` : ''}
             </button>
           `).join('')}
         </nav>
-        <div class="sidebar-footer"><a href="../" class="btn btn-outline btn-sm btn-block" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2)">⇄ Switch Portal</a></div>
+        <div class="sidebar-footer"><a href="../" class="btn btn-outline btn-sm btn-block">${icon('switchPortal', 15)} Switch Portal</a></div>
       </aside>
       <div class="main-area">
         <header class="topbar">
-          <div class="topbar-left"><button class="menu-btn" id="menu-btn">☰</button><div class="topbar-title">${activeNav.icon} ${activeNav.label}</div></div>
+          <div class="topbar-left"><button class="menu-btn" id="menu-btn">${icon('menu', 19)}</button><div class="topbar-title">${icon(activeNav.icon, 19)} ${activeNav.label}</div></div>
           <div class="topbar-right">
             <span class="live-dot">Protected</span>
-            <button class="icon-btn" data-nav="notifications">🔔${unread ? `<span class="badge-count">${unread}</span>` : ''}</button>
+            <button class="icon-btn" data-nav="notifications">${icon('bell', 18)}${unread ? `<span class="badge-count">${unread}</span>` : ''}</button>
           </div>
         </header>
         <main class="content">${renderBody()}</main>
       </div>
       <nav class="mobile-nav">
         ${[
-          { id: 'dashboard', icon: '🏠', label: 'Home' },
-          { id: 'visitors', icon: '📋', label: 'Visitors' },
-          { id: 'deliveries', icon: '📦', label: 'Deliveries' },
-          { id: 'complaint', icon: '📩', label: 'Complaint' },
-          { id: 'settings', icon: '⚙️', label: 'Settings' }
-        ].map(m => `<button class="mobile-nav-btn ${state.tab === m.id ? 'active' : ''}" data-nav="${m.id}"><span>${m.icon}</span><span>${m.label}</span></button>`).join('')}
+          { id: 'dashboard', icon: 'home', label: 'Home' },
+          { id: 'visitors', icon: 'clipboard', label: 'Visitors' },
+          { id: 'deliveries', icon: 'package', label: 'Deliveries' },
+          { id: 'complaint', icon: 'message', label: 'Complaint' },
+          { id: 'settings', icon: 'settings', label: 'Settings' }
+        ].map(m => `<button class="mobile-nav-btn ${state.tab === m.id ? 'active' : ''}" data-nav="${m.id}"><span>${icon(m.icon, 19)}</span><span>${m.label}</span></button>`).join('')}
       </nav>
     </div>
     ${renderLiveAlertModal()}

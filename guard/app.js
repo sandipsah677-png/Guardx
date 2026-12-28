@@ -4,6 +4,7 @@ import {
   showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV, renderQrSvg, playAlertBeep
 } from '../shared/supabase-client.js';
 import { buildTrendData, renderBarChart } from '../shared/charts.js';
+import { icon } from '../shared/icons.js';
 
 const ROLE = 'guard';
 const root = document.getElementById('app');
@@ -26,14 +27,14 @@ const state = {
 applyUserTheme(state.user);
 
 const NAV = [
-  { id: 'dashboard', label: 'Guard Dashboard', icon: '📊' },
-  { id: 'new_entry', label: 'New Visitor Entry', icon: '➕' },
-  { id: 'live', label: 'Live Visitors', icon: '🟢' },
-  { id: 'history', label: 'Visitor History', icon: '📋' },
-  { id: 'qr', label: 'Scan QR Pass', icon: '📷' },
-  { id: 'reports', label: 'Reports', icon: '📈' },
-  { id: 'blocked', label: 'Block / Allow', icon: '🚫' },
-  { id: 'settings', label: 'Settings', icon: '⚙️' }
+  { id: 'dashboard', label: 'Guard Dashboard', icon: 'dashboard' },
+  { id: 'new_entry', label: 'New Visitor Entry', icon: 'plus' },
+  { id: 'live', label: 'Live Visitors', icon: 'live' },
+  { id: 'history', label: 'Visitor History', icon: 'clipboard' },
+  { id: 'qr', label: 'Scan QR Pass', icon: 'qr' },
+  { id: 'reports', label: 'Reports', icon: 'chart' },
+  { id: 'blocked', label: 'Block / Allow', icon: 'ban' },
+  { id: 'settings', label: 'Settings', icon: 'settings' }
 ];
 
 function stopCamera() {
@@ -87,9 +88,9 @@ function renderLogin() {
     <div class="login-shell">
       <div class="login-card">
         <div class="login-brand">
-          <div class="login-logo">🛡️</div>
+          <div class="login-logo">${icon('guard', 28)}</div>
           <h1>Security Guard</h1>
-          <p>GUARDX Gate Staff App · Login to Continue</p>
+          <p>guardx Gate Staff App · Login to Continue</p>
         </div>
         <form id="login-form">
           <div class="form-group">
@@ -130,20 +131,29 @@ function renderDashboard() {
   const pending = state.visitors.filter(v => v.status === 'Pending');
 
   return `
+    <div class="promo-banner">
+      <div>
+        <div style="font-size:12px;font-weight:700;opacity:.75;text-transform:uppercase;letter-spacing:.05em">${icon('mapPin', 13)} ${escapeHtml(state.user.society_name || 'Main Gate')} · On Duty</div>
+        <div style="font-size:21px;font-weight:800;letter-spacing:-.02em;margin-top:2px">Hello, ${escapeHtml(state.user.full_name)}</div>
+        <div style="font-size:13px;opacity:.8">${inside} visitors inside right now · ${pending.length} pending approval</div>
+      </div>
+      <button class="btn btn-primary" data-nav="new_entry">${icon('plus', 16)} New Visitor Entry</button>
+    </div>
+
     <div class="kpi-grid">
-      <div class="kpi-card"><div class="kpi-icon kpi-blue">👥</div><div><div class="kpi-label">Today Visitors</div><div class="kpi-value">${todayVisitors}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-green">🟢</div><div><div class="kpi-label">Inside Now</div><div class="kpi-value">${inside}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-amber">🚪</div><div><div class="kpi-label">Today Exit</div><div class="kpi-value">${todayExit}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-purple">⏳</div><div><div class="kpi-label">Pending Approval</div><div class="kpi-value">${pending.length}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 22)}</div><div><div class="kpi-label">Today Visitors</div><div class="kpi-value">${todayVisitors}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('live', 22)}</div><div><div class="kpi-label">Inside Now</div><div class="kpi-value">${inside}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('logout', 22)}</div><div><div class="kpi-label">Today Exit</div><div class="kpi-value">${todayExit}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-purple">${icon('clock', 22)}</div><div><div class="kpi-label">Pending Approval</div><div class="kpi-value">${pending.length}</div></div></div>
     </div>
 
     <div class="card">
       <div class="card-header"><div class="card-title">Quick Actions</div></div>
       <div class="quick-grid">
-        <button class="quick-tile" data-nav="new_entry"><span class="tile-icon">➕</span>New Entry</button>
-        <button class="quick-tile" data-nav="history"><span class="tile-icon">📋</span>Visitor History</button>
-        <button class="quick-tile" data-nav="qr"><span class="tile-icon">📷</span>Scan QR</button>
-        <button class="quick-tile" data-nav="reports"><span class="tile-icon">📈</span>Reports</button>
+        <button class="quick-tile" data-nav="new_entry"><span class="tile-icon">${icon('plus', 20)}</span>New Entry</button>
+        <button class="quick-tile" data-nav="history"><span class="tile-icon">${icon('clipboard', 20)}</span>Visitor History</button>
+        <button class="quick-tile" data-nav="qr"><span class="tile-icon">${icon('qr', 20)}</span>Scan QR</button>
+        <button class="quick-tile" data-nav="reports"><span class="tile-icon">${icon('chart', 20)}</span>Reports</button>
       </div>
     </div>
 
@@ -355,7 +365,7 @@ function renderReports() {
         <div class="card-title">Gate Shift Reports</div>
         <div class="tabs">${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}</div>
       </div>
-      ${renderBarChart(buildTrendData(state.visitors, state.reportRange), '#1d4ed8')}
+      ${renderBarChart(buildTrendData(state.visitors, state.reportRange), '#0c831f')}
       <div class="kpi-grid" style="margin-top:18px">
         <div class="kpi-card"><div class="kpi-icon kpi-blue">👥</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
         <div class="kpi-card"><div class="kpi-icon kpi-green">🟢</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
@@ -430,29 +440,29 @@ function render() {
       <div class="sidebar-backdrop" id="backdrop"></div>
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
-          <div class="sidebar-badge">🛡️</div>
+          <div class="sidebar-badge">${icon('guard', 20)}</div>
           <div><div class="sidebar-title">Security Guard</div><div class="sidebar-sub">${escapeHtml(state.user.full_name)}</div></div>
         </div>
         <nav class="sidebar-nav">
-          ${NAV.map(n => `<button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}"><span class="nav-icon">${n.icon}</span><span>${n.label}</span></button>`).join('')}
+          ${NAV.map(n => `<button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}"><span class="nav-icon">${icon(n.icon, 17)}</span><span>${n.label}</span></button>`).join('')}
         </nav>
-        <div class="sidebar-footer"><a href="../" class="btn btn-outline btn-sm btn-block" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2)">⇄ Switch Portal</a></div>
+        <div class="sidebar-footer"><a href="../" class="btn btn-outline btn-sm btn-block">${icon('switchPortal', 15)} Switch Portal</a></div>
       </aside>
       <div class="main-area">
         <header class="topbar">
-          <div class="topbar-left"><button class="menu-btn" id="menu-btn">☰</button><div class="topbar-title">${activeNav.icon} ${activeNav.label}</div></div>
+          <div class="topbar-left"><button class="menu-btn" id="menu-btn">${icon('menu', 19)}</button><div class="topbar-title">${icon(activeNav.icon, 19)} ${activeNav.label}</div></div>
           <div class="topbar-right"><span class="live-dot">On Duty</span></div>
         </header>
         <main class="content">${renderBody()}</main>
       </div>
       <nav class="mobile-nav">
         ${[
-          { id: 'dashboard', icon: '📊', label: 'Home' },
-          { id: 'new_entry', icon: '➕', label: 'Entry' },
-          { id: 'live', icon: '🟢', label: 'Inside' },
-          { id: 'qr', icon: '📷', label: 'QR' },
-          { id: 'settings', icon: '⚙️', label: 'Settings' }
-        ].map(m => `<button class="mobile-nav-btn ${state.tab === m.id ? 'active' : ''}" data-nav="${m.id}"><span>${m.icon}</span><span>${m.label}</span></button>`).join('')}
+          { id: 'dashboard', icon: 'dashboard', label: 'Home' },
+          { id: 'new_entry', icon: 'plus', label: 'Entry' },
+          { id: 'live', icon: 'live', label: 'Inside' },
+          { id: 'qr', icon: 'qr', label: 'QR' },
+          { id: 'settings', icon: 'settings', label: 'Settings' }
+        ].map(m => `<button class="mobile-nav-btn ${state.tab === m.id ? 'active' : ''}" data-nav="${m.id}"><span>${icon(m.icon, 19)}</span><span>${m.label}</span></button>`).join('')}
       </nav>
     </div>
     ${state.modal ? `<div class="modal-overlay" id="modal-overlay">${state.modal}</div>` : ''}

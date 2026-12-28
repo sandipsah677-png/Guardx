@@ -3,141 +3,250 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GUARDX — Society Visitor Management System</title>
+  <title>GUARDX — Smart Society Security</title>
   <link rel="stylesheet" href="./shared/styles.css">
   <style>
-    .hero {
-      background: linear-gradient(135deg, #072257 0%, #1246a8 55%, #0f766e 100%);
-      color: #fff;
-      padding: 56px 20px 64px;
+    body { background: #fff; }
+    .hub-nav {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 18px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 20px;
+      letter-spacing: -0.03em;
+    }
+    .brand-dot {
+      width: 38px; height: 38px; border-radius: 12px;
+      background: #f8cb46; color: #1c1c1c;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 12px rgba(248, 203, 70, 0.4);
+    }
+    .hub-hero {
+      background: linear-gradient(180deg, #fff5cc 0%, #fffdf5 70%, #ffffff 100%);
+      padding: 20px 20px 64px;
+      border-bottom: 1px solid #f3f4f6;
+    }
+    .hero-inner {
+      max-width: 760px;
+      margin: 24px auto 0;
       text-align: center;
     }
-    .hero-badge {
+    .hero-pill {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      background: rgba(255,255,255,0.14);
-      border: 1px solid rgba(255,255,255,0.22);
+      gap: 7px;
+      background: #ffffff;
+      border: 1px solid #fde68a;
+      color: #0c831f;
       padding: 6px 14px;
       border-radius: 99px;
       font-size: 12.5px;
-      font-weight: 600;
-      margin-bottom: 16px;
+      font-weight: 700;
+      box-shadow: 0 2px 8px rgba(17, 24, 39, 0.04);
+      margin-bottom: 18px;
     }
-    .hero h1 { font-size: clamp(28px, 5vw, 44px); font-weight: 800; letter-spacing: -0.03em; }
-    .hero p { max-width: 640px; margin: 12px auto 0; color: rgba(255,255,255,0.85); font-size: 15.5px; }
-    .hub-wrap { max-width: 1140px; margin: -34px auto 48px; padding: 0 20px; }
-    .portal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; }
+    .hero-inner h1 {
+      font-size: clamp(30px, 5vw, 48px);
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      line-height: 1.12;
+      color: #1c1c1c;
+    }
+    .hero-inner h1 span { color: #0c831f; }
+    .hero-inner p {
+      margin: 14px auto 0;
+      max-width: 580px;
+      color: #52525b;
+      font-size: 15.5px;
+    }
+    .hub-main {
+      max-width: 1120px;
+      margin: -34px auto 56px;
+      padding: 0 20px;
+    }
+    .portal-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 18px;
+    }
     .portal-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 18px;
+      background: #ffffff;
+      border: 1px solid #eceef2;
+      border-radius: 22px;
       padding: 24px 20px;
-      box-shadow: var(--shadow-md);
+      box-shadow: 0 8px 24px rgba(17, 24, 39, 0.05);
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      transition: transform .18s ease, box-shadow .18s ease;
+      gap: 14px;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
     }
-    .portal-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-lg); }
-    .portal-icon {
-      width: 54px; height: 54px; border-radius: 14px;
+    .portal-card:hover {
+      transform: translateY(-4px);
+      border-color: #fde68a;
+      box-shadow: 0 16px 36px rgba(17, 24, 39, 0.09);
+    }
+    .portal-top { display: flex; align-items: center; gap: 12px; }
+    .portal-ic {
+      width: 48px; height: 48px; border-radius: 15px;
+      background: #fff7d6; color: #1c1c1c;
       display: flex; align-items: center; justify-content: center;
-      font-size: 26px; color: #fff;
+      flex-shrink: 0;
     }
-    .portal-list { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-muted); flex: 1; }
-    .portal-list li::before { content: '✔ '; color: var(--accent-emerald); font-weight: 700; }
-    .cred-box {
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 9px 11px;
+    .portal-title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+    .portal-role { font-size: 12px; color: #6b7280; font-weight: 600; }
+    .portal-feats {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 13px;
+      color: #4b5563;
+      flex: 1;
+    }
+    .portal-feats li { display: flex; align-items: center; gap: 8px; }
+    .portal-feats li::before {
+      content: '✓';
+      width: 18px; height: 18px; border-radius: 50%;
+      background: #e7f6ea; color: #0c831f;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 800; flex-shrink: 0;
+    }
+    .cred-pill {
+      background: #f8f9fb;
+      border: 1px solid #eceef2;
+      border-radius: 12px;
+      padding: 9px 12px;
       font-size: 12px;
-      color: var(--text-muted);
+      color: #6b7280;
     }
-    .cred-box code { color: var(--text); font-weight: 700; }
+    .cred-pill code { color: #1c1c1c; font-weight: 700; }
+    .info-strip {
+      margin-top: 26px;
+      background: #fff9e6;
+      border: 1px solid #fde68a;
+      border-radius: 18px;
+      padding: 18px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
   </style>
 </head>
 <body>
-  <header class="hero">
-    <div class="hero-badge">🛡️ GUARDX · Smart · Secure · Transparent</div>
-    <h1>Society Visitor Management System</h1>
-    <p>Unified real-time security platform powered by Supabase. Launch any role-based portal below for live gate entries, instant resident alerts, multi-society control, and analytics.</p>
-  </header>
+  <section class="hub-hero">
+    <nav class="hub-nav">
+      <div class="brand-mark">
+        <div class="brand-dot">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        </div>
+        <span>guard<span style="color:#0c831f">x</span></span>
+      </div>
+      <span class="live-dot">Live Supabase Realtime</span>
+    </nav>
 
-  <main class="hub-wrap">
+    <div class="hero-inner">
+      <div class="hero-pill">● Smart Society Visitor Management</div>
+      <h1>Gate Security, <span>Neat &amp; Instant.</span></h1>
+      <p>Clean role-based apps for Super Admin, Society Incharge, Security Guards, and Residents — synced in real time with instant visitor photo alerts.</p>
+    </div>
+  </section>
+
+  <main class="hub-main">
     <section class="portal-grid">
       <article class="portal-card">
-        <div class="portal-icon" style="background:linear-gradient(135deg,#1246a8,#0a2e73)">⚙️</div>
-        <div>
-          <h2 style="font-size:19px;font-weight:800">Main Admin Panel</h2>
-          <p style="font-size:12.5px;color:var(--text-muted)">Super Admin · Multi-Society Control</p>
+        <div class="portal-top">
+          <div class="portal-ic">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </div>
+          <div>
+            <div class="portal-title">Main Admin</div>
+            <div class="portal-role">Super Admin · Multi-Society</div>
+          </div>
         </div>
-        <ul class="portal-list">
-          <li>Add &amp; Manage Multiple Societies</li>
-          <li>Manage Incharges, Guards &amp; Residents</li>
-          <li>Subscriptions, Billing &amp; Global Reports</li>
-          <li>Block/Allow List &amp; Multiple Gates</li>
+        <ul class="portal-feats">
+          <li>Manage Multiple Societies</li>
+          <li>Incharges, Guards &amp; Residents</li>
+          <li>Billing, Gates &amp; CSV Analytics</li>
         </ul>
-        <div class="cred-box">Demo: <code>admin@guardx.app</code> / <code>admin123</code></div>
-        <a href="./admin/" class="btn btn-primary btn-block">Open Admin Panel →</a>
+        <div class="cred-pill">Login: <code>admin@guardx.app</code> · <code>admin123</code></div>
+        <a href="./admin/" class="btn btn-primary btn-block">Open Admin →</a>
       </article>
 
       <article class="portal-card">
-        <div class="portal-icon" style="background:linear-gradient(135deg,#0f766e,#115e59)">👥</div>
-        <div>
-          <h2 style="font-size:19px;font-weight:800">Society Incharge Panel</h2>
-          <p style="font-size:12.5px;color:var(--text-muted)">Society Manager · Daily Operations</p>
+        <div class="portal-top">
+          <div class="portal-ic" style="background:#e7f6ea;color:#0c831f">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </div>
+          <div>
+            <div class="portal-title">Society Incharge</div>
+            <div class="portal-role">Society Manager · Operations</div>
+          </div>
         </div>
-        <ul class="portal-list">
-          <li>Monitor Live Visitors &amp; Gate Activity</li>
-          <li>Manage Society Guards &amp; Residents</li>
-          <li>Block Suspicious Persons &amp; Resolve Complaints</li>
-          <li>Daily / Weekly / Monthly CSV Reports</li>
+        <ul class="portal-feats">
+          <li>Live Visitors &amp; Gate Toggles</li>
+          <li>Guard &amp; Resident Directory</li>
+          <li>Complaints &amp; Block List</li>
         </ul>
-        <div class="cred-box">Demo: <code>9810000001</code> / <code>123456</code></div>
-        <a href="./incharge/" class="btn btn-success btn-block" style="background:#0f766e">Open Incharge Panel →</a>
+        <div class="cred-pill">Login: <code>9810000001</code> · <code>123456</code></div>
+        <a href="./incharge/" class="btn btn-primary btn-block">Open Incharge →</a>
       </article>
 
       <article class="portal-card">
-        <div class="portal-icon" style="background:linear-gradient(135deg,#1d4ed8,#1e3a8a)">🛡️</div>
-        <div>
-          <h2 style="font-size:19px;font-weight:800">Security Guard App</h2>
-          <p style="font-size:12.5px;color:var(--text-muted)">Gate Staff · Fast Entry &amp; Exit</p>
+        <div class="portal-top">
+          <div class="portal-ic" style="background:#eff6ff;color:#2563eb">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </div>
+          <div>
+            <div class="portal-title">Security Guard</div>
+            <div class="portal-role">Gate Staff · Fast Check-In</div>
+          </div>
         </div>
-        <ul class="portal-list">
-          <li>Quick Visitor Entry with Live Camera Photo</li>
-          <li>Automatic Block-List Security Alert</li>
-          <li>QR Pass Scanner &amp; Instant Exit Marking</li>
-          <li>Live Inside Tracking &amp; Shift Reports</li>
+        <ul class="portal-feats">
+          <li>Camera Photo &amp; Instant Entry</li>
+          <li>Auto Block-List Warning</li>
+          <li>QR Pass Scan &amp; Quick Exit</li>
         </ul>
-        <div class="cred-box">Demo: <code>9820000001</code> / <code>123456</code></div>
-        <a href="./guard/" class="btn btn-primary btn-block" style="background:#1d4ed8">Open Guard App →</a>
+        <div class="cred-pill">Login: <code>9820000001</code> · <code>123456</code></div>
+        <a href="./guard/" class="btn btn-primary btn-block">Open Guard App →</a>
       </article>
 
       <article class="portal-card">
-        <div class="portal-icon" style="background:linear-gradient(135deg,#7c3aed,#4c1d95)">🏠</div>
-        <div>
-          <h2 style="font-size:19px;font-weight:800">Resident App</h2>
-          <p style="font-size:12.5px;color:var(--text-muted)">Flat Owner · Real-Time Alerts</p>
+        <div class="portal-top">
+          <div class="portal-ic" style="background:#f3e8ff;color:#6d28d9">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          </div>
+          <div>
+            <div class="portal-title">Resident App</div>
+            <div class="portal-role">Flat Owner · Live Alerts</div>
+          </div>
         </div>
-        <ul class="portal-list">
-          <li>Instant Live Visitor Alert with Photo</li>
-          <li>One-Tap Approve or Reject at Gate</li>
-          <li>Visitor &amp; Delivery History (Amazon/Flipkart/Zomato)</li>
-          <li>Raise Complaints &amp; Flat Profile Settings</li>
+        <ul class="portal-feats">
+          <li>Real-Time Visitor Photo Popup</li>
+          <li>One-Tap Approve or Reject</li>
+          <li>Delivery Logs &amp; Complaints</li>
         </ul>
-        <div class="cred-box">Demo: <code>9876543210</code> / <code>123456</code></div>
-        <a href="./resident/" class="btn btn-primary btn-block" style="background:#7c3aed">Open Resident App →</a>
+        <div class="cred-pill">Login: <code>9876543210</code> · <code>123456</code></div>
+        <a href="./resident/" class="btn btn-primary btn-block">Open Resident App →</a>
       </article>
     </section>
 
-    <section class="card" style="margin-top:24px;text-align:center">
-      <div class="live-dot" style="margin-bottom:8px">Connected to Live Supabase Realtime Database</div>
-      <p style="font-size:13.5px;color:var(--text-muted)">
-        Tip: Open <strong>Security Guard App</strong> and <strong>Resident App</strong> side-by-side in two tabs. Adding a new visitor for <strong>A Block - 101</strong> triggers an instant real-time popup alert in the Resident App!
-      </p>
-    </section>
+    <div class="info-strip">
+      <div>
+        <strong style="font-size:14.5px">Live Realtime Demo Ready</strong>
+        <p style="font-size:13px;color:#52525b;margin-top:2px">Open <strong>Guard App</strong> and <strong>Resident App</strong> in two tabs — adding a visitor for <strong>A Block - 101</strong> triggers an instant popup alert!</p>
+      </div>
+      <a href="./resident/" class="btn btn-primary btn-sm">Try Resident Alert →</a>
+    </div>
   </main>
 </body>
 </html>

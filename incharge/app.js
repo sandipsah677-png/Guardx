@@ -4,6 +4,7 @@ import {
   showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV
 } from '../shared/supabase-client.js';
 import { buildTrendData, renderBarChart } from '../shared/charts.js';
+import { icon } from '../shared/icons.js';
 
 const ROLE = 'incharge';
 const root = document.getElementById('app');
@@ -28,17 +29,17 @@ const state = {
 applyUserTheme(state.user);
 
 const NAV = [
-  { id: 'dashboard', label: 'Incharge Dashboard', icon: '📊' },
-  { id: 'visitors', label: 'View Visitors', icon: '📋' },
-  { id: 'live', label: 'Live Visitors', icon: '🟢' },
-  { id: 'reports', label: 'Reports & Analytics', icon: '📈' },
-  { id: 'guards', label: 'Manage Guards', icon: '🛡️' },
-  { id: 'residents', label: 'Manage Residents', icon: '🏠' },
-  { id: 'blocked', label: 'Block / Allow List', icon: '🚫' },
-  { id: 'complaints', label: 'Resident Complaints', icon: '📩' },
-  { id: 'gates', label: 'Gate Management', icon: '🚧' },
-  { id: 'notifications', label: 'Notifications', icon: '🔔' },
-  { id: 'settings', label: 'Settings', icon: '⚙️' }
+  { id: 'dashboard', label: 'Incharge Dashboard', icon: 'dashboard' },
+  { id: 'visitors', label: 'View Visitors', icon: 'clipboard' },
+  { id: 'live', label: 'Live Visitors', icon: 'live' },
+  { id: 'reports', label: 'Reports & Analytics', icon: 'chart' },
+  { id: 'guards', label: 'Manage Guards', icon: 'guard' },
+  { id: 'residents', label: 'Manage Residents', icon: 'home' },
+  { id: 'blocked', label: 'Block / Allow List', icon: 'ban' },
+  { id: 'complaints', label: 'Resident Complaints', icon: 'message' },
+  { id: 'gates', label: 'Gate Management', icon: 'gate' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell' },
+  { id: 'settings', label: 'Settings', icon: 'settings' }
 ];
 
 async function loadData() {
@@ -83,9 +84,9 @@ function renderLogin() {
     <div class="login-shell">
       <div class="login-card">
         <div class="login-brand">
-          <div class="login-logo">👥</div>
+          <div class="login-logo">${icon('users', 28)}</div>
           <h1>Society Incharge</h1>
-          <p>GUARDX Security Manager · Login to Continue</p>
+          <p>guardx Security Manager · Login to Continue</p>
         </div>
         <form id="login-form">
           <div class="form-group">
@@ -127,11 +128,20 @@ function renderDashboard() {
   const trend = buildTrendData(state.visitors, state.reportRange);
 
   return `
+    <div class="promo-banner">
+      <div>
+        <div style="font-size:12px;font-weight:700;opacity:.75;text-transform:uppercase;letter-spacing:.05em">${icon('mapPin', 13)} ${escapeHtml(state.society?.location || 'Society Operations')}</div>
+        <div style="font-size:21px;font-weight:800;letter-spacing:-.02em;margin-top:2px">${escapeHtml(state.society?.name || 'Society')} Security Hub</div>
+        <div style="font-size:13px;opacity:.8">${inside} visitors currently inside · ${state.gates.filter(g => g.is_active).length}/${state.gates.length} gates active</div>
+      </div>
+      <button class="btn btn-primary" data-nav="live">${icon('live', 16)} Live Visitors</button>
+    </div>
+
     <div class="kpi-grid">
-      <div class="kpi-card"><div class="kpi-icon kpi-blue">👥</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${state.visitors.length}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-green">🟢</div><div><div class="kpi-label">Inside Now</div><div class="kpi-value">${inside}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-amber">🚪</div><div><div class="kpi-label">Today Exit</div><div class="kpi-value">${todayExit}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-purple">🏢</div><div><div class="kpi-label">Total Flats</div><div class="kpi-value">${state.society?.total_flats || 0}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 22)}</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${state.visitors.length}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('live', 22)}</div><div><div class="kpi-label">Inside Now</div><div class="kpi-value">${inside}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('logout', 22)}</div><div><div class="kpi-label">Today Exit</div><div class="kpi-value">${todayExit}</div></div></div>
+      <div class="kpi-card"><div class="kpi-icon kpi-purple">${icon('building', 22)}</div><div><div class="kpi-label">Total Flats</div><div class="kpi-value">${state.society?.total_flats || 0}</div></div></div>
     </div>
 
     <div class="grid-2">
@@ -142,17 +152,17 @@ function renderDashboard() {
             ${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}
           </div>
         </div>
-        ${renderBarChart(trend, '#0f766e')}
+        ${renderBarChart(trend, '#0c831f')}
       </div>
       <div class="card">
         <div class="card-header"><div class="card-title">Quick Actions</div></div>
         <div class="quick-grid">
-          <button class="quick-tile" data-nav="visitors"><span class="tile-icon">📋</span>View Visitors</button>
-          <button class="quick-tile" data-nav="guards"><span class="tile-icon">🛡️</span>Manage Guards</button>
-          <button class="quick-tile" data-nav="reports"><span class="tile-icon">📈</span>View Reports</button>
-          <button class="quick-tile" data-nav="gates"><span class="tile-icon">🚧</span>Gate Controls</button>
-          <button class="quick-tile" data-nav="blocked"><span class="tile-icon">🚫</span>Block Person</button>
-          <button class="quick-tile" data-nav="complaints"><span class="tile-icon">📩</span>Complaints (${state.complaints.filter(c => c.status !== 'Resolved').length})</button>
+          <button class="quick-tile" data-nav="visitors"><span class="tile-icon">${icon('clipboard', 20)}</span>Visitors</button>
+          <button class="quick-tile" data-nav="guards"><span class="tile-icon">${icon('guard', 20)}</span>Guards</button>
+          <button class="quick-tile" data-nav="reports"><span class="tile-icon">${icon('chart', 20)}</span>Reports</button>
+          <button class="quick-tile" data-nav="gates"><span class="tile-icon">${icon('gate', 20)}</span>Gates</button>
+          <button class="quick-tile" data-nav="blocked"><span class="tile-icon">${icon('ban', 20)}</span>Block List</button>
+          <button class="quick-tile" data-nav="complaints"><span class="tile-icon">${icon('message', 20)}</span>Complaints (${state.complaints.filter(c => c.status !== 'Resolved').length})</button>
         </div>
       </div>
     </div>
@@ -432,7 +442,7 @@ function render() {
       <div class="sidebar-backdrop" id="backdrop"></div>
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
-          <div class="sidebar-badge">👥</div>
+          <div class="sidebar-badge">${icon('users', 20)}</div>
           <div>
             <div class="sidebar-title">${escapeHtml(state.society?.name || 'Society')}</div>
             <div class="sidebar-sub">Incharge · ${escapeHtml(state.user.full_name)}</div>
@@ -441,36 +451,36 @@ function render() {
         <nav class="sidebar-nav">
           ${NAV.map(n => `
             <button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}">
-              <span class="nav-icon">${n.icon}</span><span>${n.label}</span>
+              <span class="nav-icon">${icon(n.icon, 17)}</span><span>${n.label}</span>
               ${n.id === 'notifications' && unread ? `<span class="nav-pill">${unread}</span>` : ''}
             </button>
           `).join('')}
         </nav>
         <div class="sidebar-footer">
-          <a href="../" class="btn btn-outline btn-sm btn-block" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2)">⇄ Switch Portal</a>
+          <a href="../" class="btn btn-outline btn-sm btn-block">${icon('switchPortal', 15)} Switch Portal</a>
         </div>
       </aside>
       <div class="main-area">
         <header class="topbar">
           <div class="topbar-left">
-            <button class="menu-btn" id="menu-btn">☰</button>
-            <div class="topbar-title">${activeNav.icon} ${activeNav.label}</div>
+            <button class="menu-btn" id="menu-btn">${icon('menu', 19)}</button>
+            <div class="topbar-title">${icon(activeNav.icon, 19)} ${activeNav.label}</div>
           </div>
           <div class="topbar-right">
             <span class="live-dot">Live</span>
-            <button class="icon-btn" data-nav="notifications">🔔${unread ? `<span class="badge-count">${unread}</span>` : ''}</button>
+            <button class="icon-btn" data-nav="notifications">${icon('bell', 18)}${unread ? `<span class="badge-count">${unread}</span>` : ''}</button>
           </div>
         </header>
         <main class="content">${renderBody()}</main>
       </div>
       <nav class="mobile-nav">
         ${[
-          { id: 'dashboard', icon: '📊', label: 'Home' },
-          { id: 'live', icon: '🟢', label: 'Live' },
-          { id: 'guards', icon: '🛡️', label: 'Guards' },
-          { id: 'gates', icon: '🚧', label: 'Gates' },
-          { id: 'settings', icon: '⚙️', label: 'Settings' }
-        ].map(m => `<button class="mobile-nav-btn ${state.tab === m.id ? 'active' : ''}" data-nav="${m.id}"><span>${m.icon}</span><span>${m.label}</span></button>`).join('')}
+          { id: 'dashboard', icon: 'dashboard', label: 'Home' },
+          { id: 'live', icon: 'live', label: 'Live' },
+          { id: 'guards', icon: 'guard', label: 'Guards' },
+          { id: 'gates', icon: 'gate', label: 'Gates' },
+          { id: 'settings', icon: 'settings', label: 'Settings' }
+        ].map(m => `<button class="mobile-nav-btn ${state.tab === m.id ? 'active' : ''}" data-nav="${m.id}"><span>${icon(m.icon, 19)}</span><span>${m.label}</span></button>`).join('')}
       </nav>
     </div>
     ${state.modal ? `<div class="modal-overlay" id="modal-overlay">${state.modal}</div>` : ''}
