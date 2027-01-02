@@ -179,7 +179,7 @@ const svgIcons = {
   homeNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3L3 10.5V21h6.5v-6h5v6H21V10.5L12 3Z"/></svg>`,
   reportsNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="6" width="4" height="14" rx="1"/><rect x="16" y="10" width="4" height="10" rx="1"/></svg>`,
   settingsNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.58.23-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.03.31-.05.62-.05.94s.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.13-.55 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/></svg>`,
-  cameraBlue: `<svg width="38" height="38" viewBox="0 0 24 24" fill="#1655C0"><path d="M9 3L7.17 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.17L15 3H9Zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-2.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z"/></svg>`,
+  cameraBlue: `<svg width="38" height="38" viewBox="0 0 24 24" fill="#3B2296"><path d="M9 3L7.17 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.17L15 3H9Zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-2.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z"/></svg>`,
   personFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 20c0-3.8 3.4-6.5 7.5-6.5s7.5 2.7 7.5 6.5v1h-15v-1Z"/></svg>`,
   phoneFilled: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2Z"/></svg>`,
   groupFilled: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5H3Z"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.2 14.3c.6-.2 1.2-.3 1.8-.3 2.5 0 4.5 1.5 4.5 4v1h-5.3c0-1.9-.4-3.4-1-4.7Z"/></svg>`,
@@ -193,7 +193,7 @@ const svgIcons = {
   download: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
   blockRed: `<svg width="18" height="18" viewBox="0 0 24 24" fill="#DC2626"><circle cx="12" cy="12" r="10"/><path d="M7.5 7.5l9 9" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/></svg>`,
   allowGreen: `<svg width="18" height="18" viewBox="0 0 24 24" fill="#22A047"><circle cx="12" cy="12" r="10"/><path d="M8 12.4l2.5 2.5 5.5-5.5" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  infoBlue: `<svg width="32" height="32" viewBox="0 0 24 24" fill="#1655C0"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
+  infoBlue: `<svg width="32" height="32" viewBox="0 0 24 24" fill="#3B2296"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
   infoSm: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
   lockFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="16" r="1.4" fill="#FFFFFF"/></svg>`,
   globeFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9.5" fill="currentColor" fill-opacity="0.14"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><line x1="2.8" y1="9.2" x2="21.2" y2="9.2"/><line x1="2.8" y1="14.8" x2="21.2" y2="14.8"/></svg>`,
@@ -772,8 +772,8 @@ function buildPairedChartSvg(range) {
     const y1 = padT + chartH - bh1;
     const y2 = padT + chartH - bh2;
     return `
-      <rect x="${x1.toFixed(1)}" y="${y1.toFixed(1)}" width="${barW}" height="${bh1.toFixed(1)}" rx="2.5" fill="#1D6FE2"/>
-      <rect x="${x2.toFixed(1)}" y="${y2.toFixed(1)}" width="${barW}" height="${bh2.toFixed(1)}" rx="2.5" fill="#3CC668"/>
+      <rect x="${x1.toFixed(1)}" y="${y1.toFixed(1)}" width="${barW}" height="${bh1.toFixed(1)}" rx="3" fill="#3B2296"/>
+      <rect x="${x2.toFixed(1)}" y="${y2.toFixed(1)}" width="${barW}" height="${bh2.toFixed(1)}" rx="3" fill="#FF7A00"/>
       <text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10.5" font-weight="500" fill="#374151" font-family="Inter,sans-serif">${day}</text>
     `;
   }).join('');

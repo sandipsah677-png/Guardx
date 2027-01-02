@@ -114,10 +114,10 @@ const DEMO_NOTIFICATIONS = [
 ];
 
 const LOCAL_SERVICES = [
-  { id: 'painter', name: 'Painter', contact: 'Raju Painter · 9811223344', tint: '#DCEBFF', color: '#1655C0' },
-  { id: 'plumber', name: 'Plumber', contact: 'Mohan Plumber · 9811223355', tint: '#D6F4DC', color: '#22A047' },
-  { id: 'electrician', name: 'Electrician', contact: 'Deepak Electric · 9811223366', tint: '#FDEBD2', color: '#E58319' },
-  { id: 'maid', name: 'Maid', contact: 'Sunita Devi · 9811223377', tint: '#E8E0FA', color: '#753AD4' }
+  { id: 'painter', name: 'Painter', contact: 'Raju Painter · 9811223344', tint: '#EFEBF9', color: '#3B2296' },
+  { id: 'plumber', name: 'Plumber', contact: 'Mohan Plumber · 9811223355', tint: '#E9EFFE', color: '#2952E3' },
+  { id: 'electrician', name: 'Electrician', contact: 'Deepak Electric · 9811223366', tint: '#FFF2E0', color: '#FF6B00' },
+  { id: 'maid', name: 'Maid', contact: 'Sunita Devi · 9811223377', tint: '#E6F9F1', color: '#059669' }
 ];
 
 const state = {
