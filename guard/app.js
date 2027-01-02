@@ -1,6 +1,6 @@
 import {
   supabase, getSession, setSession, clearSession,
-  loginUser, changeGuardxPassword,
+  loginUser, createGuardxUser, changeGuardxPassword,
   showToast, escapeHtml, downloadCSV, playAlertBeep
 } from '../shared/supabase-client.js';
 
@@ -112,6 +112,7 @@ const state = {
   user: getSession(ROLE),
   screen: getSession(ROLE) ? 'dashboard' : 'login',
   prevScreen: 'dashboard',
+  historyStack: [],
   drawerOpen: false,
   selectedVisitorId: null,
   reportRange: 'Daily',
@@ -119,6 +120,10 @@ const state = {
   showAllHistory: false,
   capturedPhoto: null,
   cameraStream: null,
+  cameraFacing: 'environment',
+  qrScanRaf: null,
+  entryDraft: { visitor_name: '', mobile: '', category: 'Delivery Boy', custom_category: '', flat_input: '', purpose: '' },
+  societies: [],
   language: 'English',
   notificationsEnabled: true,
   visitors: [],
@@ -228,6 +233,10 @@ const svgIcons = {
 };
 
 function stopCamera() {
+  if (state.qrScanRaf) {
+    cancelAnimationFrame(state.qrScanRaf);
+    state.qrScanRaf = null;
+  }
   if (state.cameraStream) {
     state.cameraStream.getTracks().forEach(t => t.stop());
     state.cameraStream = null;
@@ -237,8 +246,11 @@ function stopCamera() {
 function navigate(screen, opts = {}) {
   stopCamera();
   if (opts.visitorId) state.selectedVisitorId = opts.visitorId;
-  if (state.screen !== screen) {
+  if (state.screen !== screen && !opts.fromBack) {
     state.prevScreen = state.screen;
+    state.historyStack.push(state.screen);
+    if (state.historyStack.length > 20) state.historyStack.shift();
+    try { window.history.pushState({ screen }, ''); } catch { /* ignore */ }
   }
   state.screen = screen;
   state.drawerOpen = false;
@@ -248,13 +260,49 @@ function navigate(screen, opts = {}) {
 }
 
 function goBack() {
-  const fallback = 'dashboard';
-  if (state.screen === 'visitor_details' && ['live', 'history', 'dashboard'].includes(state.prevScreen)) {
-    navigate(state.prevScreen);
-  } else {
-    navigate(fallback);
+  stopCamera();
+  if (state.sheet) {
+    closeSheet();
+    return;
   }
+  if (state.drawerOpen) {
+    state.drawerOpen = false;
+    render();
+    return;
+  }
+  if (state.screen !== 'dashboard' && state.screen !== 'login') {
+    const prev = state.historyStack.pop();
+    const target = (prev && prev !== state.screen && prev !== 'login') ? prev : 'dashboard';
+    navigate(target, { fromBack: true });
+    return;
+  }
+  // On Dashboard or Login: show Exit Confirmation instead of abruptly closing app
+  openSheet(`
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div class="sheet-title">Exit GuardX App?</div>
+        <button type="button" class="sheet-close" id="sheet-close">✕</button>
+      </div>
+      <p style="font-size:13.5px;color:#3E456B;margin-bottom:16px">Are you sure you want to exit the Security Guard App?</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <button type="button" class="btn-rect-blue" style="background:#EFEBF9;color:#3B2296;box-shadow:none" id="sheet-close-2">Cancel</button>
+        <button type="button" class="btn-reject" style="height:46px;border-radius:14px" id="btn-confirm-exit">Exit App</button>
+      </div>
+    </div>
+  `);
 }
+
+// Exposed to Android WebView hardware Back button
+window.handleAndroidBack = () => {
+  goBack();
+  return 'handled';
+};
+
+window.addEventListener('popstate', () => {
+  if (state.screen !== 'dashboard' && state.screen !== 'login') {
+    goBack();
+  }
+});
 
 async function loadData() {
   if (!state.user?.society_id) {
@@ -341,9 +389,9 @@ function renderLoginScreen() {
 // ============================================================================
 function renderDashboardScreen() {
   const todayStr = new Date().toDateString();
-  const todayCount = state.visitors.filter(v => new Date(v.entry_time).toDateString() === todayStr).length || state.visitors.length;
+  const todayCount = state.visitors.filter(v => new Date(v.entry_time).toDateString() === todayStr).length;
   const insideCount = state.visitors.filter(v => v.status === 'Inside').length;
-  const exitCount = state.visitors.filter(v => v.status === 'Out').length;
+  const exitCount = state.visitors.filter(v => v.status === 'Out' && new Date(v.exit_time || v.entry_time).toDateString() === todayStr).length;
   const pendingCount = state.visitors.filter(v => v.status === 'Pending').length;
 
   const pad2 = n => (n < 10 ? `0${n}` : String(n));
@@ -429,14 +477,9 @@ function renderDashboardScreen() {
 // SCREEN 3: New Visitor Entry
 // ============================================================================
 function renderNewEntryScreen() {
-  const flatOptions = state.residents.length
-    ? state.residents.map(r => `<option value="${r.id}">${escapeHtml(r.block_name)} - ${escapeHtml(r.flat_number)}</option>`).join('')
-    : `
-      <option value="res-1">A Block - 101</option>
-      <option value="res-2">B Block - 202</option>
-      <option value="res-3">C Block - 303</option>
-      <option value="res-4">A Block - 102</option>
-    `;
+  const d = state.entryDraft;
+  const isCustomCat = d.category === 'Other / Custom';
+  const suggestions = state.residents.map(r => `<option value="${escapeHtml(r.block_name)} - ${escapeHtml(r.flat_number)}">${escapeHtml(r.full_name)}</option>`).join('');
 
   return `
     <header class="app-header">
@@ -452,8 +495,8 @@ function renderNewEntryScreen() {
             ? `<img src="${state.capturedPhoto}" alt="Captured Visitor">`
             : svgIcons.cameraBlue}
         </button>
-        <input type="file" id="entry-photo-input" accept="image/*" capture="user" style="display:none">
-        <span class="photo-capture-label" id="lbl-capture-photo">Capture Photo</span>
+        <input type="file" id="entry-photo-input" accept="image/*" capture="environment" style="display:none">
+        <span class="photo-capture-label" id="lbl-capture-photo">${state.capturedPhoto ? 'Retake Photo' : 'Capture Photo'}</span>
       </div>
 
       <form class="entry-form" id="new-entry-form">
@@ -461,7 +504,7 @@ function renderNewEntryScreen() {
           <div class="field-icon">${svgIcons.personFilled}</div>
           <div class="field-content">
             <label class="field-label" for="entry-name">Name</label>
-            <input class="field-input" id="entry-name" name="visitor_name" required placeholder="Rahul Kumar" value="">
+            <input class="field-input" id="entry-name" name="visitor_name" required placeholder="Rahul Kumar" value="${escapeHtml(d.visitor_name)}">
           </div>
         </div>
 
@@ -469,7 +512,7 @@ function renderNewEntryScreen() {
           <div class="field-icon">${svgIcons.phoneFilled}</div>
           <div class="field-content">
             <label class="field-label" for="entry-mobile">Mobile</label>
-            <input class="field-input" id="entry-mobile" name="mobile" type="tel" required placeholder="9876543210" value="">
+            <input class="field-input" id="entry-mobile" name="mobile" type="tel" required placeholder="9876543210" value="${escapeHtml(d.mobile)}">
           </div>
         </div>
 
@@ -480,33 +523,34 @@ function renderNewEntryScreen() {
           <div class="field-content">
             <label class="field-label" for="entry-category">Category</label>
             <select class="field-select" id="entry-category" name="category">
-              <option value="Delivery Boy">Delivery Boy</option>
-              <option value="Guest">Guest</option>
-              <option value="Worker">Worker</option>
-              <option value="Maid">Maid</option>
-              <option value="Cab">Cab</option>
-              <option value="Staff">Staff</option>
+              ${['Delivery Boy', 'Guest', 'Worker', 'Maid', 'Cab', 'Staff', 'Other / Custom'].map(c => `<option value="${c}" ${d.category === c ? 'selected' : ''}>${c}</option>`).join('')}
             </select>
           </div>
           <div class="field-chevron">${svgIcons.chevronDown}</div>
+        </div>
+
+        <div class="field-card" id="custom-cat-wrap" style="display:${isCustomCat ? 'flex' : 'none'}">
+          <div class="field-icon">${svgIcons.groupFilled}</div>
+          <div class="field-content">
+            <label class="field-label" for="entry-custom-cat">Custom Category</label>
+            <input class="field-input" id="entry-custom-cat" name="custom_category" ${isCustomCat ? 'required' : ''} placeholder="e.g. Carpenter, Courier, Technician" value="${escapeHtml(d.custom_category)}">
+          </div>
         </div>
 
         <div class="field-card">
           <div class="field-icon">${svgIcons.houseFilled}</div>
           <div class="field-content">
             <label class="field-label" for="entry-flat">Flat / Room</label>
-            <select class="field-select" id="entry-flat" name="resident_id">
-              ${flatOptions}
-            </select>
+            <input class="field-input" id="entry-flat" name="flat_input" list="flat-suggestions" required placeholder="e.g. A-101, B-204, C-305" value="${escapeHtml(d.flat_input)}">
+            <datalist id="flat-suggestions">${suggestions}</datalist>
           </div>
-          <div class="field-chevron">${svgIcons.chevronDown}</div>
         </div>
 
         <div class="field-card">
           <div class="field-icon">${svgIcons.personFilled}</div>
           <div class="field-content">
             <label class="field-label" for="entry-purpose">Purpose</label>
-            <input class="field-input" id="entry-purpose" name="purpose" placeholder="Parcel Delivery / Family Visit" value="">
+            <input class="field-input" id="entry-purpose" name="purpose" placeholder="Parcel Delivery / Family Visit" value="${escapeHtml(d.purpose)}">
           </div>
         </div>
 
@@ -588,7 +632,7 @@ function renderVisitorDetailsScreen() {
           <div class="detail-icon">${svgIcons.clockFilled}</div>
           <div>
             <div class="detail-label">Entry Time</div>
-            <div class="detail-value">${formatTime(v.entry_time)}</div>
+            <div class="detail-value">${formatTime(v.entry_time)}${v.exit_time ? ` · Out: ${formatTime(v.exit_time)}` : ''}</div>
           </div>
         </div>
       </div>
@@ -598,7 +642,7 @@ function renderVisitorDetailsScreen() {
           <span>Approve</span> ${svgIcons.checkSm}
         </button>
         <button type="button" class="btn-reject" data-detail-reject="${v.id}">
-          ${svgIcons.xSm} <span>Reject</span>
+          ${svgIcons.xSm} <span>${st === 'Inside' ? 'Mark Exit' : 'Reject'}</span>
         </button>
       </div>
     </main>
@@ -619,7 +663,10 @@ function renderLiveVisitorsScreen() {
     </header>
 
     <main class="live-body">
-      <div class="live-online-bar">
+      <div class="live-online-bar" style="justify-content:space-between;align-items:center;gap:8px">
+        <button type="button" class="pill-status-toggle is-allowed" id="btn-live-scan-qr" style="background:linear-gradient(135deg,#FF9400 0%,#FF5E00 100%);color:#fff;padding:7px 14px">
+          <span>Scan QR Code</span>
+        </button>
         <span class="online-pill">${svgIcons.usersWhite} ${inside.length} Online</span>
       </div>
 
@@ -1014,8 +1061,188 @@ function openSheet(html) {
 }
 
 function closeSheet() {
+  stopCamera();
   state.sheet = null;
   render();
+}
+
+function saveEntryDraftFromDom() {
+  const form = document.getElementById('new-entry-form');
+  if (!form) return;
+  const fd = new FormData(form);
+  state.entryDraft = {
+    visitor_name: String(fd.get('visitor_name') || ''),
+    mobile: String(fd.get('mobile') || ''),
+    category: String(fd.get('category') || 'Delivery Boy'),
+    custom_category: String(fd.get('custom_category') || ''),
+    flat_input: String(fd.get('flat_input') || ''),
+    purpose: String(fd.get('purpose') || '')
+  };
+}
+
+function parseFlatAndResident(rawFlat) {
+  const clean = String(rawFlat || '').trim();
+  let block_name = 'A Block';
+  let flat_number = clean || '101';
+  if (clean.includes('-')) {
+    const parts = clean.split('-').map(p => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      block_name = parts[0].toLowerCase().includes('block') ? parts[0] : `${parts[0]} Block`;
+      flat_number = parts.slice(1).join('-');
+    }
+  } else if (clean.includes(' ')) {
+    const parts = clean.split(/\s+/);
+    flat_number = parts.pop();
+    block_name = parts.join(' ') || 'A Block';
+  }
+  const norm = s => String(s || '').toLowerCase().replace(/block/g, '').replace(/[^a-z0-9]/g, '');
+  const targetNorm = norm(clean);
+  const flatNorm = norm(flat_number);
+  const matched = state.residents.find(r => {
+    const rFull = norm(`${r.block_name || ''}${r.flat_number || ''}`);
+    const rFlat = norm(r.flat_number || '');
+    return (targetNorm && rFull === targetNorm) || (flatNorm && rFlat === flatNorm && norm(r.block_name || '').startsWith(norm(block_name).slice(0, 1)));
+  }) || state.residents.find(r => norm(r.flat_number || '') === flatNorm) || null;
+  return {
+    block_name: matched?.block_name || block_name,
+    flat_number: matched?.flat_number || flat_number,
+    resident_id: matched?.id || null
+  };
+}
+
+async function openLivePhotoCamera() {
+  saveEntryDraftFromDom();
+  openSheet(`
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div class="sheet-title">Capture Visitor Photo</div>
+        <button type="button" class="sheet-close" id="sheet-close">✕</button>
+      </div>
+      <div style="position:relative;border-radius:16px;overflow:hidden;background:#0F1429;aspect-ratio:4/3;margin-bottom:12px">
+        <video id="live-photo-video" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;display:block"></video>
+        <div id="live-cam-status" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:600;padding:12px;text-align:center">Starting camera...</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px">
+        <button type="button" class="btn-rect-blue" id="btn-take-live-photo">Capture</button>
+        <button type="button" class="btn-rect-blue" style="background:#EFEBF9;color:#3B2296;box-shadow:none" id="btn-flip-cam">Flip Camera</button>
+      </div>
+      <button type="button" class="login-signup-link" style="width:100%;text-align:center;padding:6px" id="btn-fallback-file-cam">Use Device Camera / Gallery</button>
+    </div>
+  `);
+
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('Camera API unavailable');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: state.cameraFacing }, width: { ideal: 640 }, height: { ideal: 640 } },
+      audio: false
+    });
+    state.cameraStream = stream;
+    const video = document.getElementById('live-photo-video');
+    const status = document.getElementById('live-cam-status');
+    if (video) {
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+    }
+    if (status) status.style.display = 'none';
+  } catch {
+    const status = document.getElementById('live-cam-status');
+    if (status) status.textContent = 'Camera permission needed. Tap "Use Device Camera / Gallery" below.';
+  }
+}
+
+async function handleDecodedQr(rawCode) {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!code) return;
+  stopCamera();
+  let found = state.visitors.find(v => (v.qr_code || '').toUpperCase() === code || v.id === rawCode);
+  if (!found && state.user?.society_id) {
+    try {
+      const { data } = await supabase.from('visitors').select('*').eq('qr_code', code).limit(1);
+      if (data && data.length) {
+        found = data[0];
+        state.visitors = [found, ...state.visitors.filter(x => x.id !== found.id)];
+      }
+    } catch { /* ignore */ }
+  }
+  if (!found) {
+    showToast('No visitor found for QR: ' + code, 'error');
+    closeSheet();
+    return;
+  }
+  playAlertBeep();
+  showToast('QR Verified: ' + found.visitor_name, 'success');
+  navigate('visitor_details', { visitorId: found.id });
+}
+
+async function openLiveQrScanner() {
+  openSheet(`
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <div class="sheet-title">Scan Visitor QR Code</div>
+        <button type="button" class="sheet-close" id="sheet-close">✕</button>
+      </div>
+      <div style="position:relative;border-radius:16px;overflow:hidden;background:#0F1429;aspect-ratio:1/1;margin-bottom:12px">
+        <video id="live-qr-video" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;display:block"></video>
+        <div style="position:absolute;inset:18%;border:3px solid #FF9400;border-radius:16px;box-shadow:0 0 0 999px rgba(15,20,41,0.45);pointer-events:none"></div>
+        <div id="live-qr-status" style="position:absolute;bottom:10px;left:10px;right:10px;text-align:center;color:#fff;font-size:12px;font-weight:600;background:rgba(15,20,41,0.72);padding:5px 10px;border-radius:99px">Point camera at Visitor QR Code</div>
+      </div>
+      <form id="qr-verify-form" style="display:flex;gap:8px">
+        <input class="sheet-input" style="margin:0;flex:1" name="qr_code" placeholder="Or type GX-XXXXXXXX" required>
+        <button type="submit" class="btn-rect-blue" style="width:auto;padding:0 16px;height:44px">Verify</button>
+      </form>
+    </div>
+  `);
+
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('Camera unavailable');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false
+    });
+    state.cameraStream = stream;
+    const video = document.getElementById('live-qr-video');
+    if (!video) return;
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+
+    const detector = ('BarcodeDetector' in window) ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    const scanFrame = async () => {
+      if (!state.cameraStream || !document.getElementById('live-qr-video')) return;
+      try {
+        if (video.readyState >= 2) {
+          if (detector) {
+            const codes = await detector.detect(video);
+            if (codes && codes.length && codes[0].rawValue) {
+              await handleDecodedQr(codes[0].rawValue);
+              return;
+            }
+          } else if (typeof window.jsQR === 'function') {
+            canvas.width = video.videoWidth || 320;
+            canvas.height = video.videoHeight || 320;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const qr = window.jsQR(imgData.data, canvas.width, canvas.height);
+            if (qr && qr.data) {
+              await handleDecodedQr(qr.data);
+              return;
+            }
+          }
+        }
+      } catch { /* keep scanning */ }
+      state.qrScanRaf = requestAnimationFrame(scanFrame);
+    };
+    state.qrScanRaf = requestAnimationFrame(scanFrame);
+  } catch {
+    const st = document.getElementById('live-qr-status');
+    if (st) st.textContent = 'Camera unavailable — enter QR code below.';
+  }
 }
 
 // ============================================================================
@@ -1037,46 +1264,100 @@ function bindEvents() {
     render();
   });
 
-  // Sheet close
+  // Sheet close & Exit confirm
   document.getElementById('sheet-close')?.addEventListener('click', closeSheet);
+  document.getElementById('sheet-close-2')?.addEventListener('click', closeSheet);
   document.getElementById('sheet-overlay')?.addEventListener('click', (e) => {
     if (e.target.id === 'sheet-overlay') closeSheet();
   });
-
-  // SCREEN 1: Login & Sign Up
-  document.getElementById('btn-login-primary')?.addEventListener('click', async () => {
-    try {
-      state.user = await loginUser('9820000001', '123456', ROLE);
-      showToast('Welcome, ' + state.user.full_name, 'success');
-    } catch {
-      // Fallback to local demo guard session if offline
-      state.user = {
-        id: 'demo-guard-1',
-        full_name: 'Rahul Kumar',
-        mobile: '9820000001',
-        role: 'guard',
-        society_name: 'Green Park Society',
-        photo_url: './assets/avatar-rahul.jpg'
-      };
-      setSession(ROLE, state.user);
-      showToast('Logged in as Rahul Kumar', 'success');
+  document.getElementById('btn-confirm-exit')?.addEventListener('click', () => {
+    if (window.GuardXAndroid && typeof window.GuardXAndroid.exitApp === 'function') {
+      window.GuardXAndroid.exitApp();
+    } else {
+      closeSheet();
+      showToast('Press Home to minimize app', 'info');
     }
-    state.screen = 'dashboard';
-    setupRealtime();
-    await loadData();
   });
 
-  document.getElementById('btn-open-signup')?.addEventListener('click', () => {
+  // Live Camera Photo modal controls
+  document.getElementById('btn-take-live-photo')?.addEventListener('click', () => {
+    const video = document.getElementById('live-photo-video');
+    if (!video || !video.videoWidth) {
+      showToast('Camera not ready yet', 'info');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 320;
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const side = Math.min(vw, vh);
+    const sx = (vw - side) / 2;
+    const sy = (vh - side) / 2;
+    canvas.getContext('2d').drawImage(video, sx, sy, side, side, 0, 0, 320, 320);
+    state.capturedPhoto = canvas.toDataURL('image/jpeg', 0.78);
+    stopCamera();
+    state.sheet = null;
+    showToast('Photo captured!', 'success');
+    render();
+  });
+
+  document.getElementById('btn-flip-cam')?.addEventListener('click', () => {
+    state.cameraFacing = state.cameraFacing === 'environment' ? 'user' : 'environment';
+    stopCamera();
+    openLivePhotoCamera();
+  });
+
+  document.getElementById('btn-fallback-file-cam')?.addEventListener('click', () => {
+    stopCamera();
+    state.sheet = null;
+    render();
+    setTimeout(() => document.getElementById('entry-photo-input')?.click(), 60);
+  });
+
+  // SCREEN 1: Login & Sign Up (Real Supabase Auth + Account Creation)
+  document.getElementById('btn-login-primary')?.addEventListener('click', () => {
     openSheet(`
       <div class="sheet-card">
         <div class="sheet-head">
-          <div class="sheet-title">Guard Account Login</div>
+          <div class="sheet-title">Security Guard Login</div>
           <button type="button" class="sheet-close" id="sheet-close">✕</button>
         </div>
         <form id="custom-login-form">
-          <input class="sheet-input" name="identifier" placeholder="Mobile Number" value="9820000001" required>
+          <input class="sheet-input" name="identifier" type="tel" placeholder="Mobile Number" value="9820000001" required>
           <input class="sheet-input" name="password" type="password" placeholder="Password" value="123456" required>
-          <button type="submit" class="btn-pill-blue">Continue</button>
+          <button type="submit" class="btn-pill-blue">Login</button>
+        </form>
+      </div>
+    `);
+  });
+
+  document.getElementById('btn-open-signup')?.addEventListener('click', async () => {
+    let socs = state.societies;
+    if (!socs.length) {
+      try {
+        const { data } = await supabase.from('societies').select('id, name').order('name');
+        socs = data || [];
+        state.societies = socs;
+      } catch { socs = []; }
+    }
+    const socOptions = socs.length
+      ? socs.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')
+      : '<option value="">Default Society</option>';
+
+    openSheet(`
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <div class="sheet-title">Guard Sign Up</div>
+          <button type="button" class="sheet-close" id="sheet-close">✕</button>
+        </div>
+        <form id="guard-signup-form">
+          <input class="sheet-input" name="full_name" placeholder="Full Name" required>
+          <input class="sheet-input" name="mobile" type="tel" placeholder="Mobile Number (10 digits)" required>
+          <select class="sheet-input" name="society_id" required>${socOptions}</select>
+          <input class="sheet-input" name="block_name" placeholder="Assigned Gate / Block (e.g. Main Gate)" value="Main Gate">
+          <input class="sheet-input" name="password" type="password" placeholder="Create Password (min 4 chars)" minlength="4" required>
+          <button type="submit" class="btn-pill-blue">Create Guard Account</button>
         </form>
       </div>
     `);
@@ -1086,14 +1367,45 @@ function bindEvents() {
     e.preventDefault();
     const fd = new FormData(e.target);
     try {
-      state.user = await loginUser(fd.get('identifier'), fd.get('password'), ROLE);
+      state.user = await loginUser(String(fd.get('identifier') || '').trim(), String(fd.get('password') || ''), ROLE);
       showToast('Welcome, ' + state.user.full_name, 'success');
       state.sheet = null;
+      state.historyStack = [];
       state.screen = 'dashboard';
       setupRealtime();
       await loadData();
     } catch (err) {
-      showToast(err.message || 'Login failed', 'error');
+      showToast(err.message || 'Invalid mobile number or password', 'error');
+    }
+  });
+
+  document.getElementById('guard-signup-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const full_name = String(fd.get('full_name') || '').trim();
+    const mobile = String(fd.get('mobile') || '').trim();
+    const password = String(fd.get('password') || '').trim();
+    const society_id = String(fd.get('society_id') || '') || null;
+    const block_name = String(fd.get('block_name') || 'Main Gate').trim();
+    try {
+      await createGuardxUser({
+        society_id,
+        role: ROLE,
+        full_name,
+        mobile,
+        block_name,
+        flat_number: block_name,
+        password
+      });
+      state.user = await loginUser(mobile, password, ROLE);
+      showToast('Guard account created & logged in!', 'success');
+      state.sheet = null;
+      state.historyStack = [];
+      state.screen = 'dashboard';
+      setupRealtime();
+      await loadData();
+    } catch (err) {
+      showToast(err.message || 'Signup failed. Mobile may already exist.', 'error');
     }
   });
 
@@ -1128,20 +1440,31 @@ function bindEvents() {
     }
   });
 
-  // SCREEN 3: New Visitor Entry
-  const triggerPhoto = () => document.getElementById('entry-photo-input')?.click();
-  document.getElementById('btn-capture-photo')?.addEventListener('click', triggerPhoto);
-  document.getElementById('lbl-capture-photo')?.addEventListener('click', triggerPhoto);
+  // SCREEN 3: New Visitor Entry — Live Camera + Custom Category + Manual Flat
+  document.getElementById('btn-capture-photo')?.addEventListener('click', openLivePhotoCamera);
+  document.getElementById('lbl-capture-photo')?.addEventListener('click', openLivePhotoCamera);
 
   document.getElementById('entry-photo-input')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    saveEntryDraftFromDom();
     const reader = new FileReader();
     reader.onload = () => {
       state.capturedPhoto = reader.result;
       render();
     };
     reader.readAsDataURL(file);
+  });
+
+  document.getElementById('entry-category')?.addEventListener('change', (e) => {
+    const isCustom = e.target.value === 'Other / Custom';
+    const wrap = document.getElementById('custom-cat-wrap');
+    const inp = document.getElementById('entry-custom-cat');
+    if (wrap) wrap.style.display = isCustom ? 'flex' : 'none';
+    if (inp) {
+      inp.required = isCustom;
+      if (isCustom) inp.focus();
+    }
   });
 
   document.getElementById('entry-mobile')?.addEventListener('input', (e) => {
@@ -1161,8 +1484,10 @@ function bindEvents() {
     const fd = new FormData(e.target);
     const visitor_name = String(fd.get('visitor_name') || '').trim();
     const mobile = String(fd.get('mobile') || '').trim();
-    const category = String(fd.get('category') || 'Delivery Boy');
-    const residentId = String(fd.get('resident_id') || '');
+    const selectedCat = String(fd.get('category') || 'Delivery Boy');
+    const customCat = String(fd.get('custom_category') || '').trim();
+    const category = (selectedCat === 'Other / Custom' && customCat) ? customCat : selectedCat;
+    const flatRaw = String(fd.get('flat_input') || '').trim();
 
     const blockedMatch = state.blocked.find(b => b.status === 'Blocked' && b.mobile === mobile);
     if (blockedMatch) {
@@ -1170,7 +1495,7 @@ function bindEvents() {
       return;
     }
 
-    const resObj = state.residents.find(r => r.id === residentId) || DEMO_RESIDENTS[0];
+    const parsedFlat = parseFlatAndResident(flatRaw);
     const purposeMap = {
       'Delivery Boy': 'Parcel Delivery',
       'Guest': 'Family Visit',
@@ -1185,13 +1510,13 @@ function bindEvents() {
       society_id: state.user?.society_id || null,
       gate_id: state.gates[0]?.id || null,
       guard_id: state.user?.id || null,
-      resident_id: resObj?.id?.startsWith('res-') ? null : resObj?.id,
+      resident_id: parsedFlat.resident_id,
       visitor_name,
       mobile,
       category,
-      block_name: resObj?.block_name || 'A Block',
-      flat_number: resObj?.flat_number || '101',
-      purpose: String(fd.get('purpose') || '').trim() || purposeMap[category] || 'Visit',
+      block_name: parsedFlat.block_name,
+      flat_number: parsedFlat.flat_number,
+      purpose: String(fd.get('purpose') || '').trim() || purposeMap[category] || category,
       photo_url: state.capturedPhoto || null,
       status: 'Inside',
       entry_time: new Date().toISOString(),
@@ -1200,47 +1525,50 @@ function bindEvents() {
 
     let created = newVisitor;
     if (state.user?.society_id) {
-      try {
-        const { id, entry_time, qr_code, ...insertPayload } = newVisitor;
-        const { data, error } = await supabase.from('visitors').insert(insertPayload).select().single();
-        if (!error && data) {
-          created = data;
-          const flatTxt = `${insertPayload.block_name} - ${insertPayload.flat_number}`;
-          const notifType = category === 'Delivery Boy' ? 'delivery' : 'visitor';
-          const guardName = state.user?.full_name || 'Security Guard';
-          await supabase.from('notifications').insert([
-            {
-              society_id: state.user.society_id,
-              target_role: 'resident',
-              target_user_id: insertPayload.resident_id,
-              title: `New Visitor at ${insertPayload.block_name}`,
-              message: `${visitor_name} (${category}) logged by ${guardName} for ${flatTxt} · ${insertPayload.purpose}.`,
-              type: notifType
-            },
-            {
-              society_id: state.user.society_id,
-              target_role: 'incharge',
-              target_user_id: null,
-              title: `New Visitor Entry — ${flatTxt}`,
-              message: `${visitor_name} (${category}) entered via ${guardName} for ${flatTxt}.`,
-              type: notifType
-            },
-            {
-              society_id: state.user.society_id,
-              target_role: 'super_admin',
-              target_user_id: null,
-              title: `Visitor Entry (${state.user.society_name || 'Society'})`,
-              message: `${visitor_name} (${category}) logged for ${flatTxt}.`,
-              type: notifType
-            }
-          ]);
-        }
-      } catch { /* fallback to local state */ }
+      const { id, entry_time, qr_code, ...insertPayload } = newVisitor;
+      const { data, error } = await supabase.from('visitors').insert(insertPayload).select().single();
+      if (error) {
+        showToast('Database error: ' + error.message, 'error');
+        return;
+      }
+      if (data) {
+        created = data;
+        const flatTxt = `${insertPayload.block_name} - ${insertPayload.flat_number}`;
+        const notifType = category === 'Delivery Boy' ? 'delivery' : 'visitor';
+        const guardName = state.user?.full_name || 'Security Guard';
+        await supabase.from('notifications').insert([
+          {
+            society_id: state.user.society_id,
+            target_role: 'resident',
+            target_user_id: insertPayload.resident_id,
+            title: `New Visitor at ${insertPayload.block_name}`,
+            message: `${visitor_name} (${category}) logged by ${guardName} for ${flatTxt} · ${insertPayload.purpose}.`,
+            type: notifType
+          },
+          {
+            society_id: state.user.society_id,
+            target_role: 'incharge',
+            target_user_id: null,
+            title: `New Visitor Entry — ${flatTxt}`,
+            message: `${visitor_name} (${category}) entered via ${guardName} for ${flatTxt}.`,
+            type: notifType
+          },
+          {
+            society_id: state.user.society_id,
+            target_role: 'super_admin',
+            target_user_id: null,
+            title: `Visitor Entry (${state.user.society_name || 'Society'})`,
+            message: `${visitor_name} (${category}) logged for ${flatTxt}.`,
+            type: notifType
+          }
+        ]);
+      }
     }
 
     state.visitors = [created, ...state.visitors];
     state.capturedPhoto = null;
-    showToast('Visitor entry submitted', 'success');
+    state.entryDraft = { visitor_name: '', mobile: '', category: 'Delivery Boy', custom_category: '', flat_input: '', purpose: '' };
+    showToast('Visitor entry saved to database', 'success');
     navigate('visitor_details', { visitorId: created.id });
   });
 
@@ -1322,41 +1650,14 @@ function bindEvents() {
     render();
   });
 
-  // SCREEN 7: QR Scan Trigger
-  document.getElementById('qr-scan-trigger')?.addEventListener('click', () => {
-    const samplePasses = state.visitors.slice(0, 3);
-    openSheet(`
-      <div class="sheet-card">
-        <div class="sheet-head">
-          <div class="sheet-title">Verify Visitor QR Pass</div>
-          <button type="button" class="sheet-close" id="sheet-close">✕</button>
-        </div>
-        <form id="qr-verify-form" style="margin-bottom:12px">
-          <input class="sheet-input" name="qr_code" placeholder="Enter QR code (e.g. GX-...)" required>
-          <button type="submit" class="btn-pill-blue">Verify Pass</button>
-        </form>
-        <div style="font-size:12px;font-weight:600;color:#64748B;margin-bottom:6px">Quick Select Active Pass:</div>
-        ${samplePasses.map(v => `
-          <button type="button" class="visitor-row" style="padding:8px 0" data-open-visitor="${v.id}">
-            <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="" style="width:36px;height:36px;border-radius:50%;object-fit:cover">
-            <div class="visitor-row-info">
-              <div class="visitor-row-name" style="font-size:13.5px">${escapeHtml(v.visitor_name)}</div>
-              <div class="visitor-row-time">${escapeHtml(v.qr_code || 'GX-PASS')}</div>
-            </div>
-            <span class="pill-inside-soft" style="font-size:11.5px">${escapeHtml(v.status)}</span>
-          </button>
-        `).join('')}
-      </div>
-    `);
-  });
+  // SCREEN 5 & 7: Live Camera QR Scanner Trigger
+  document.getElementById('btn-live-scan-qr')?.addEventListener('click', openLiveQrScanner);
+  document.getElementById('qr-scan-trigger')?.addEventListener('click', openLiveQrScanner);
 
-  document.getElementById('qr-verify-form')?.addEventListener('submit', (e) => {
+  document.getElementById('qr-verify-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const code = String(new FormData(e.target).get('qr_code') || '').trim().toUpperCase();
-    const found = state.visitors.find(v => (v.qr_code || '').toUpperCase() === code) || state.visitors[0];
-    if (!found) return showToast('QR pass not found', 'error');
-    showToast('QR Verified: ' + found.visitor_name, 'success');
-    navigate('visitor_details', { visitorId: found.id });
+    const code = String(new FormData(e.target).get('qr_code') || '').trim();
+    await handleDecodedQr(code);
   });
 
   // SCREEN 8: Reports Tabs & Export

@@ -202,6 +202,7 @@ function renderDashboard() {
       <div class="card-header"><div class="card-title">Quick Actions</div></div>
       <div class="quick-grid">
         <button class="quick-tile" data-nav="societies"><span class="tile-icon">${icon('building', 20)}</span>Societies</button>
+        <button class="quick-tile" id="qa-create-guard"><span class="tile-icon">${icon('guard', 20)}</span>Create Security Guard</button>
         <button class="quick-tile" data-nav="incharges"><span class="tile-icon">${icon('users', 20)}</span>Incharges</button>
         <button class="quick-tile" data-nav="live"><span class="tile-icon">${icon('live', 20)}</span>Live Visitors</button>
         <button class="quick-tile" data-nav="reports"><span class="tile-icon">${icon('chart', 20)}</span>Reports</button>
@@ -756,6 +757,7 @@ function bindEvents() {
   // Societies
   document.getElementById('btn-add-society')?.addEventListener('click', () => openSocietyModal());
   document.getElementById('qa-add-society')?.addEventListener('click', () => openSocietyModal());
+  document.getElementById('qa-create-guard')?.addEventListener('click', () => openAddUserModal('guard'));
   document.querySelectorAll('[data-edit-society]').forEach(btn => {
     btn.onclick = () => openSocietyModal(state.societies.find(s => s.id === btn.dataset.editSociety));
   });

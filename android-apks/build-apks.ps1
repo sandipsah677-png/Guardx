@@ -1,7 +1,8 @@
-# Builds 3 standalone, signed Android WebView APKs for GUARDX:
+# Builds 3 standalone, signed Android WebView APKs for GUARDX (v1.1.0):
 #   1. GuardX-Incharge.apk  (com.guardx.incharge)
 #   2. GuardX-Guard.apk     (com.guardx.guard)
 #   3. GuardX-Resident.apk  (com.guardx.resident)
+# Features: Runtime Camera permission + WebRTC camera/QR grant + JS Back button bridge
 
 $ErrorActionPreference = "Stop"
 
@@ -9,7 +10,6 @@ $sdk = "$env:LOCALAPPDATA\Android\Sdk"
 $androidJar = "$sdk\platforms\android-35\android.jar"
 $bt = "$sdk\build-tools\36.0.0"
 $aapt2 = "$bt\aapt2.exe"
-$d8 = "$bt\d8.bat"
 $zipalign = "$bt\zipalign.exe"
 $apksigner = "$bt\apksigner.bat"
 
@@ -51,12 +51,14 @@ foreach ($app in $apps) {
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="$($app.Pkg)"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+    android:versionCode="2"
+    android:versionName="1.1.0">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <application
         android:label="$($app.Name)"
         android:icon="@mipmap/ic_launcher"
@@ -92,12 +94,16 @@ foreach ($app in $apps) {
   $java = @"
 package $($app.Pkg);
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -108,13 +114,26 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private static final String START_URL = "$($app.Url)";
     private static final int FILE_CHOOSER_REQ = 1001;
+    private static final int CAMERA_PERM_REQ = 1002;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
+    private PermissionRequest pendingWebPermission;
+
+    public class AndroidBridge {
+        @JavascriptInterface
+        public void exitApp() {
+            runOnUiThread(() -> finish());
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.parseColor("#24135F"));
+
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERM_REQ);
+        }
 
         webView = new WebView(this);
         webView.setLayoutParams(new ViewGroup.LayoutParams(
@@ -130,6 +149,8 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+
+        webView.addJavascriptInterface(new AndroidBridge(), "GuardXAndroid");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -149,6 +170,18 @@ public class MainActivity extends Activity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(request.getResources());
+                    } else {
+                        pendingWebPermission = request;
+                        requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERM_REQ);
+                    }
+                });
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (filePathCallback != null) filePathCallback.onReceiveValue(null);
@@ -172,6 +205,20 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == CAMERA_PERM_REQ && pendingWebPermission != null) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                pendingWebPermission.grant(pendingWebPermission.getResources());
+            } else {
+                pendingWebPermission.deny();
+            }
+            pendingWebPermission = null;
+            return;
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {
             Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
@@ -190,8 +237,19 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
+        if (webView != null) {
+            webView.evaluateJavascript(
+                "(typeof window.handleAndroidBack === 'function') ? window.handleAndroidBack() : 'fallback'",
+                value -> {
+                    if (value == null || !value.contains("handled")) {
+                        if (webView.canGoBack()) {
+                            webView.goBack();
+                        } else {
+                            finish();
+                        }
+                    }
+                }
+            );
         } else {
             super.onBackPressed();
         }
@@ -200,41 +258,37 @@ public class MainActivity extends Activity {
 "@
   [System.IO.File]::WriteAllText((Join-Path $srcDir "MainActivity.java"), $java, (New-Object System.Text.UTF8Encoding $false))
 
-  # 1. Compile resources with aapt2
   $resZip = Join-Path $dir "res.zip"
   & $aapt2 compile --dir $resDir -o $resZip
+  if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
-  # 2. Link base APK + generate R.java
   $unaligned = Join-Path $dir "unaligned.apk"
   & $aapt2 link -I $androidJar --manifest (Join-Path $dir "AndroidManifest.xml") -o $unaligned $resZip --java $genDir
+  if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
-  # 3. Compile Java (bytecode target 8 for maximum d8 & Android compatibility)
   $javaFiles = @((Join-Path $srcDir "MainActivity.java")) + (Get-ChildItem $genDir -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
   & javac --release 8 -classpath $androidJar -d $objDir $javaFiles
   if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
-  # 4. Convert .class -> classes.dex via d8 (using 36.0.0 d8.jar directly)
   $classFiles = Get-ChildItem $objDir -Recurse -Filter "*.class" | Select-Object -ExpandProperty FullName
   & java -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --min-api 24 --lib $androidJar --output $dexDir $classFiles
   if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 
-  # 5. Add classes.dex into unaligned APK
   Push-Location $dexDir
   & jar uf $unaligned classes.dex
   Pop-Location
 
-  # 6. Zipalign
   $aligned = Join-Path $dir "aligned.apk"
   & $zipalign -f 4 $unaligned $aligned
+  if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 
-  # 7. Sign APK
   $finalApk = Join-Path $rootDir $app.File
   & cmd /c "`"$apksigner`" sign --ks `"$keystore`" --ks-pass pass:guardx123 --key-pass pass:guardx123 --ks-key-alias guardx --out `"$finalApk`" `"$aligned`""
+  if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
 
-  # 8. Verify signature
   & cmd /c "`"$apksigner`" verify --print-certs `"$finalApk`""
 }
 
 Remove-Item $buildWork -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host "`nALL 3 APKs BUILT SUCCESSFULLY:"
+Write-Host "`nALL 3 APKs (v1.1.0) BUILT SUCCESSFULLY:"
 Get-ChildItem $rootDir -Filter "*.apk" | Select-Object Name, Length
