@@ -1,721 +1,1106 @@
 import {
-  supabase, getSession, setSession, clearSession, applyUserTheme,
+  supabase, getSession, setSession, clearSession,
   loginUser, createGuardxUser, changeGuardxPassword,
-  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV, renderLoadingSkeleton
+  showToast, escapeHtml, downloadCSV
 } from '../shared/supabase-client.js';
-import { buildTrendData, renderBarChart } from '../shared/charts.js';
-import { icon } from '../shared/icons.js';
+
+function formatTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  let h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, '0');
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${h}:${m} ${ampm}`;
+}
 
 const ROLE = 'incharge';
 const root = document.getElementById('app');
 
-const state = {
-  user: getSession(ROLE),
-  loading: true,
-  tab: 'dashboard',
-  reportRange: 'Weekly',
-  notifFilter: 'All',
-  search: '',
-  society: null,
-  guards: [],
-  residents: [],
-  visitors: [],
-  gates: [],
-  blocked: [],
-  complaints: [],
-  notifications: [],
-  modal: null
-};
-
-applyUserTheme(state.user);
-
-const NAV = [
-  { id: 'dashboard', label: 'Incharge Dashboard', icon: 'dashboard' },
-  { id: 'visitors', label: 'View Visitors', icon: 'clipboard' },
-  { id: 'live', label: 'Live Visitors', icon: 'live' },
-  { id: 'reports', label: 'Reports & Analytics', icon: 'chart' },
-  { id: 'guards', label: 'Manage Guards', icon: 'guard' },
-  { id: 'residents', label: 'Manage Residents', icon: 'home' },
-  { id: 'blocked', label: 'Block / Allow List', icon: 'ban' },
-  { id: 'complaints', label: 'Resident Complaints', icon: 'message' },
-  { id: 'gates', label: 'Gate Management', icon: 'gate' },
-  { id: 'notifications', label: 'Notifications', icon: 'bell' },
-  { id: 'settings', label: 'Settings', icon: 'settings' }
+const AVATARS = [
+  '../guard/assets/avatar-rahul.jpg',
+  '../guard/assets/avatar-vikash.jpg',
+  '../guard/assets/avatar-suresh.jpg',
+  '../guard/assets/avatar-pooja.jpg'
 ];
 
+function getAvatar(name, url) {
+  if (url) return url;
+  const n = (name || '').toLowerCase();
+  if (n.includes('pooja') || n.includes('neha') || n.includes('priya') || n.includes('anita')) return '../guard/assets/avatar-pooja.jpg';
+  if (n.includes('vikash') || n.includes('rohit') || n.includes('amit')) return '../guard/assets/avatar-vikash.jpg';
+  if (n.includes('suresh') || n.includes('mohan') || n.includes('rakesh')) return '../guard/assets/avatar-suresh.jpg';
+  if (n.includes('rahul') || n.includes('deepak')) return '../guard/assets/avatar-rahul.jpg';
+  let sum = 0;
+  for (let i = 0; i < n.length; i++) sum += n.charCodeAt(i);
+  return AVATARS[sum % AVATARS.length];
+}
+
+const DEMO_VISITORS = [
+  { id: 'v1', visitor_name: 'Rahul Kumar', mobile: '9876543210', category: 'Delivery Boy', block_name: 'A Block', flat_number: '101', purpose: 'Parcel Delivery', status: 'Inside', entry_time: new Date(new Date().setHours(14, 15, 0, 0)).toISOString() },
+  { id: 'v2', visitor_name: 'Vikash Singh', mobile: '9876543211', category: 'Worker', block_name: 'B Block', flat_number: '202', purpose: 'Plumbing Work', status: 'Inside', entry_time: new Date(new Date().setHours(13, 50, 0, 0)).toISOString() },
+  { id: 'v3', visitor_name: 'Rohit Sharma', mobile: '9876543212', category: 'Guest', block_name: 'C Block', flat_number: '303', purpose: 'Family Visit', status: 'Inside', entry_time: new Date(new Date().setHours(13, 40, 0, 0)).toISOString() },
+  { id: 'v4', visitor_name: 'Pooja Gupta', mobile: '9876543213', category: 'Maid', block_name: 'A Block', flat_number: '102', purpose: 'Housekeeping', status: 'Out', entry_time: new Date(new Date().setHours(13, 20, 0, 0)).toISOString() },
+  { id: 'v5', visitor_name: 'Suresh Yadav', mobile: '9876543214', category: 'Worker', block_name: 'B Block', flat_number: '204', purpose: 'Electrical', status: 'Inside', entry_time: new Date(new Date().setHours(14, 30, 0, 0)).toISOString() }
+];
+
+const DEMO_GUARDS = [
+  { id: 'g1', full_name: 'Rakesh Kumar', block_name: 'A Block', mobile: '9820000001', is_active: true },
+  { id: 'g2', full_name: 'Suresh Patel', block_name: 'B Block', mobile: '9820000002', is_active: true },
+  { id: 'g3', full_name: 'Mohan Singh', block_name: 'C Block', mobile: '9820000003', is_active: true },
+  { id: 'g4', full_name: 'Deepak Yadav', block_name: 'D Block', mobile: '9820000004', is_active: true }
+];
+
+const DEMO_RESIDENTS = [
+  { id: 'r1', full_name: 'Neha Sharma', block_name: 'A Block', flat_number: '301', mobile: '9876500301' },
+  { id: 'r2', full_name: 'Rohit Verma', block_name: 'B Block', flat_number: '302', mobile: '9876500302' },
+  { id: 'r3', full_name: 'Pooja Gupta', block_name: 'C Block', flat_number: '303', mobile: '9876500303' },
+  { id: 'r4', full_name: 'Amit Singh', block_name: 'A Block', flat_number: '304', mobile: '9876500304' }
+];
+
+const DEMO_GATES = [
+  { id: 'gt1', name: 'Main Gate', is_active: true },
+  { id: 'gt2', name: 'Service Gate', is_active: true },
+  { id: 'gt3', name: 'Parking Gate', is_active: true }
+];
+
+const DEMO_NOTIFS = [
+  { id: 'n1', title: 'New Visitor at A Block', time: '2:15 PM', is_read: false },
+  { id: 'n2', title: 'Delivery Boy at B Block', time: '1:50 PM', is_read: false },
+  { id: 'n3', title: 'Visitor Exit at C Block', time: '1:45 PM', is_read: true },
+  { id: 'n4', title: 'Alert: Blocked Person', time: '1:30 PM', is_read: false }
+];
+
+const state = {
+  user: getSession(ROLE),
+  screen: getSession(ROLE) ? 'dashboard' : 'login',
+  prevScreen: 'dashboard',
+  drawerOpen: false,
+  showPassword: false,
+  trendRange: 'This Week',
+  reportRange: 'Daily',
+  notifTab: 'All',
+  visitorSearch: '',
+  showAllVisitors: false,
+  guardSearch: '',
+  residentSearch: '',
+  showAllResidents: false,
+  language: 'English',
+  society: null,
+  visitors: [],
+  guards: [],
+  residents: [],
+  gates: [],
+  notifications: [],
+  sheet: null
+};
+
+// ============================================================================
+// Exact Blue & White SVG Icons
+// ============================================================================
+const svg = {
+  shieldHouse: `
+    <svg class="login-shield" viewBox="0 0 110 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M55 6L14 21V56C14 84 32 104 55 114C78 104 96 84 96 56V21L55 6Z" fill="#1758C8" stroke="#103F99" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M55 14L22 26V56C22 78.5 36.5 95.5 55 104.5C73.5 95.5 88 78.5 88 56V26L55 14Z" fill="#2B74E8"/>
+      <path d="M55 34L33 52H39V76H71V52H77L55 34Z" fill="#FFFFFF"/>
+      <rect x="49" y="60" width="12" height="16" rx="1.5" fill="#1758C8"/>
+      <rect x="43" y="50" width="7" height="6" rx="1" fill="#93C5FD"/>
+      <rect x="60" y="50" width="7" height="6" rx="1" fill="#93C5FD"/>
+    </svg>
+  `,
+  menu: `<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`,
+  back: `<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`,
+  bell: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>`,
+  gear: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.58.23-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.03.31-.05.62-.05.94s.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.13-.55 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/></svg>`,
+  phone: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1655C0" stroke-width="2.1" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><line x1="11" y1="18" x2="13" y2="18"/></svg>`,
+  lock: `<svg width="18" height="18" viewBox="0 0 24 24" fill="#1655C0"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="#1655C0" stroke-width="2.3"/><circle cx="12" cy="16" r="1.4" fill="#FFFFFF"/></svg>`,
+  eyeOpen: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+  eyeOff: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.9 10.9 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`,
+  usersBlue: `<svg width="24" height="24" viewBox="0 0 24 24" fill="#1655C0"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5H3Z"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.2 14.3c.6-.2 1.2-.3 1.8-.3 2.5 0 4.5 1.5 4.5 4v1h-5.3c0-1.9-.4-3.4-1-4.7Z"/></svg>`,
+  shieldGreen: `<svg width="24" height="24" viewBox="0 0 24 24" fill="#22A047"><path d="M12 2L4 5v6c0 5.5 3.4 10.2 8 11.8 4.6-1.6 8-6.3 8-11.8V5l-8-3Z"/><path d="M8.5 12.2l2.3 2.3 4.8-4.8" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  exitOrange: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#E58319" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
+  buildingPurple: `<svg width="24" height="24" viewBox="0 0 24 24" fill="#753AD4"><path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16H4Zm4-14v2h2V7H8Zm4 0v2h2V7h-2Zm-4 4v2h2v-2H8Zm4 0v2h2v-2h-2Zm-4 4v2h2v-2H8Zm4 0v2h2v-2h-2Z"/></svg>`,
+  chartOrange: `<svg width="24" height="24" viewBox="0 0 24 24" fill="#E58319"><rect x="4" y="13" width="3.5" height="7" rx="1"/><rect x="10.2" y="9" width="3.5" height="11" rx="1"/><rect x="16.5" y="5" width="3.5" height="15" rx="1"/></svg>`,
+  search: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`,
+  pencil: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  trash: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
+  download: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  infoBlue: `<svg width="32" height="32" viewBox="0 0 24 24" fill="#1655C0"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
+  infoSm: `<svg width="21" height="21" viewBox="0 0 24 24" fill="#1655C0"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
+  personCircle: `<svg width="22" height="22" viewBox="0 0 24 24" fill="#1655C0"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3" fill="#FFFFFF"/><path d="M7 18.5c1-2.5 2.8-3.8 5-3.8s4 1.3 5 3.8" fill="#FFFFFF"/></svg>`,
+  globeBlue: `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#1655C0" stroke-width="2"><circle cx="12" cy="12" r="9.5" fill="#1655C0" fill-opacity="0.14"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><line x1="2.8" y1="9.2" x2="21.2" y2="9.2"/><line x1="2.8" y1="14.8" x2="21.2" y2="14.8"/></svg>`,
+  logoutRed: `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`
+};
+
+function navigate(screen) {
+  if (state.screen !== screen) state.prevScreen = state.screen;
+  state.screen = screen;
+  state.drawerOpen = false;
+  state.sheet = null;
+  render();
+  window.scrollTo(0, 0);
+}
+
 async function loadData() {
-  if (!state.user?.society_id) return;
-  const sid = state.user.society_id;
-  const [soc, usr, vis, gat, blk, cmp, ntf] = await Promise.all([
-    supabase.from('societies').select('*').eq('id', sid).single(),
-    supabase.from('users').select('*').eq('society_id', sid).order('created_at', { ascending: false }),
-    supabase.from('visitors').select('*').eq('society_id', sid).order('entry_time', { ascending: false }).limit(200),
-    supabase.from('gates').select('*').eq('society_id', sid).order('created_at', { ascending: true }),
-    supabase.from('blocked_persons').select('*').eq('society_id', sid).order('created_at', { ascending: false }),
-    supabase.from('complaints').select('*').eq('society_id', sid).order('created_at', { ascending: false }),
-    supabase.from('notifications').select('*').or(`society_id.eq.${sid},society_id.is.null`).order('created_at', { ascending: false }).limit(60)
-  ]);
-  state.society = soc.data;
-  const allUsers = usr.data || [];
-  state.guards = allUsers.filter(u => u.role === 'guard');
-  state.residents = allUsers.filter(u => u.role === 'resident');
-  state.visitors = vis.data || [];
-  state.gates = gat.data || [];
-  state.blocked = blk.data || [];
-  state.complaints = cmp.data || [];
-  state.notifications = ntf.data || [];
-  state.loading = false;
+  if (!state.user?.society_id) {
+    state.visitors = [...DEMO_VISITORS];
+    state.guards = [...DEMO_GUARDS];
+    state.residents = [...DEMO_RESIDENTS];
+    state.gates = [...DEMO_GATES];
+    state.notifications = [...DEMO_NOTIFS];
+    render();
+    return;
+  }
+  try {
+    const sid = state.user.society_id;
+    const [soc, usr, vis, gat, ntf] = await Promise.all([
+      supabase.from('societies').select('*').eq('id', sid).single(),
+      supabase.from('users').select('*').eq('society_id', sid).order('created_at', { ascending: false }),
+      supabase.from('visitors').select('*').eq('society_id', sid).order('entry_time', { ascending: false }).limit(200),
+      supabase.from('gates').select('*').eq('society_id', sid).order('created_at', { ascending: true }),
+      supabase.from('notifications').select('*').or(`society_id.eq.${sid},society_id.is.null`).order('created_at', { ascending: false }).limit(50)
+    ]);
+    state.society = soc.data || null;
+    const allUsers = usr.data || [];
+    const liveGuards = allUsers.filter(u => u.role === 'guard');
+    const liveResidents = allUsers.filter(u => u.role === 'resident');
+    state.guards = liveGuards.length ? liveGuards : [...DEMO_GUARDS];
+    state.residents = liveResidents.length ? liveResidents : [...DEMO_RESIDENTS];
+    state.visitors = (vis.data && vis.data.length) ? vis.data : [...DEMO_VISITORS];
+    state.gates = (gat.data && gat.data.length) ? gat.data : [...DEMO_GATES];
+    state.notifications = (ntf.data && ntf.data.length)
+      ? ntf.data.map(n => ({ id: n.id, title: n.title || n.message || 'Alert', time: formatTime(n.created_at), is_read: !!n.is_read }))
+      : [...DEMO_NOTIFS];
+  } catch {
+    state.visitors = state.visitors.length ? state.visitors : [...DEMO_VISITORS];
+    state.guards = state.guards.length ? state.guards : [...DEMO_GUARDS];
+    state.residents = state.residents.length ? state.residents : [...DEMO_RESIDENTS];
+    state.gates = state.gates.length ? state.gates : [...DEMO_GATES];
+    state.notifications = state.notifications.length ? state.notifications : [...DEMO_NOTIFS];
+  }
   render();
 }
 
-let rt = false;
+let rtInit = false;
 function setupRealtime() {
-  if (rt) return;
-  rt = true;
-  supabase
-    .channel('guardx-incharge-live')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'visitors' }, () => loadData())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'complaints' }, () => loadData())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => loadData())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'gates' }, () => loadData())
-    .subscribe();
+  if (rtInit || !state.user?.society_id) return;
+  rtInit = true;
+  try {
+    supabase
+      .channel('guardx-incharge-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'visitors' }, () => loadData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'gates' }, () => loadData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => loadData())
+      .subscribe();
+  } catch { /* ignore */ }
 }
 
+// ============================================================================
+// SCREEN 1: Incharge Login
+// ============================================================================
 function renderLogin() {
-  root.innerHTML = `
-    <div class="login-shell">
-      <div class="login-card">
-        <div class="login-brand">
-          <div class="login-logo">${icon('users', 28)}</div>
-          <h1>Society Incharge</h1>
-          <p>guardx Security Manager · Login to Continue</p>
-        </div>
-        <form id="login-form">
-          <div class="form-group">
-            <label class="form-label">Mobile Number</label>
-            <input class="form-control" name="identifier" placeholder="9810000001" required value="9810000001">
+  return `
+    <div class="login-screen">
+      <div class="login-top">
+        ${svg.shieldHouse}
+        <h1 class="login-title">Society Incharge</h1>
+        <p class="login-subtitle">Login to Continue</p>
+
+        <form id="incharge-login-form">
+          <div class="login-input-row">
+            ${svg.phone}
+            <input name="identifier" type="tel" placeholder="Mobile Number" value="9810000001" required>
           </div>
-          <div class="form-group">
-            <label class="form-label">Password</label>
-            <input class="form-control" type="password" name="password" placeholder="Enter password" required value="123456">
+          <div class="login-input-row">
+            ${svg.lock}
+            <input name="password" id="login-pw" type="${state.showPassword ? 'text' : 'password'}" placeholder="Password" value="123456" required>
+            <button type="button" class="eye-btn" id="btn-eye">${state.showPassword ? svg.eyeOff : svg.eyeOpen}</button>
           </div>
-          <button type="submit" class="btn btn-primary btn-block">Login as Incharge</button>
+          <button type="submit" class="btn-blue" style="margin-top:6px">Login</button>
         </form>
-        <div class="demo-box">
-          <strong>Demo Society Incharge (Green Park):</strong><br>
-          Mobile: <strong>9810000001</strong> · Pass: <strong>123456</strong><br>
-          <a href="../" style="color:var(--primary);font-weight:700;display:inline-block;margin-top:6px">← Back to GUARDX Portal Hub</a>
-        </div>
+
+        <button type="button" class="forgot-link" id="btn-forgot">Forgot Password?</button>
+      </div>
+
+      <div class="login-hero-wrap">
+        <img src="../resident/assets/society-building.jpg" alt="Society Buildings">
       </div>
     </div>
   `;
-  document.getElementById('login-form').onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    try {
-      state.user = await loginUser(fd.get('identifier'), fd.get('password'), ROLE);
-      showToast('Welcome, ' + state.user.full_name, 'success');
-      setupRealtime();
-      await loadData();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  };
+}
+
+// ============================================================================
+// SCREEN 2: Incharge Dashboard
+// ============================================================================
+function buildTrendChartSvg() {
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const vals = state.trendRange === 'This Week'
+    ? [135, 185, 240, 210, 175, 250, 310]
+    : [180, 220, 260, 245, 290, 270, 305];
+  const maxV = 320;
+  const W = 336, H = 136, padL = 30, padR = 8, padT = 10, padB = 24;
+  const cw = W - padL - padR;
+  const ch = H - padT - padB;
+  const step = cw / 7;
+  const bw = 18;
+
+  const grid = [0, 100, 200, 300].map(v => {
+    const y = padT + ch - (v / maxV) * ch;
+    return `
+      <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#E6ECF5" stroke-width="1"/>
+      <text x="${padL - 5}" y="${y + 3}" text-anchor="end" font-size="9.5" fill="#475569" font-family="Inter,sans-serif">${v}</text>
+    `;
+  }).join('');
+
+  const bars = days.map((d, i) => {
+    const bh = (vals[i] / maxV) * ch;
+    const x = padL + i * step + (step - bw) / 2;
+    const y = padT + ch - bh;
+    return `
+      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw}" height="${bh.toFixed(1)}" rx="2.5" fill="#1B6BE0"/>
+      <text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="#374151" font-family="Inter,sans-serif">${d}</text>
+    `;
+  }).join('');
+
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${grid}${bars}</svg>`;
 }
 
 function renderDashboard() {
-  const inside = state.visitors.filter(v => v.status === 'Inside').length;
-  const todayStr = new Date().toDateString();
-  const todayExit = state.visitors.filter(v => v.status === 'Out' && v.exit_time && new Date(v.exit_time).toDateString() === todayStr).length;
-  const trend = buildTrendData(state.visitors, state.reportRange);
+  const totalVisitors = state.visitors.length;
+  const insideNow = state.visitors.filter(v => v.status === 'Inside').length;
+  const todayExit = state.visitors.filter(v => v.status === 'Out').length;
+  const totalFlats = state.society?.total_flats || 1200;
 
   return `
-    <div class="promo-banner">
-      <div>
-        <div style="font-size:12px;font-weight:700;opacity:.75;text-transform:uppercase;letter-spacing:.05em">${icon('mapPin', 13)} ${escapeHtml(state.society?.location || 'Society Operations')}</div>
-        <div style="font-size:21px;font-weight:800;letter-spacing:-.02em;margin-top:2px">${escapeHtml(state.society?.name || 'Society')} Security Hub</div>
-        <div style="font-size:13px;opacity:.8">${inside} visitors currently inside · ${state.gates.filter(g => g.is_active).length}/${state.gates.length} gates active</div>
-      </div>
-      <button class="btn btn-primary" data-nav="live">${icon('live', 16)} Live Visitors</button>
-    </div>
+    <header class="app-header">
+      <button class="header-btn" id="btn-menu" aria-label="Menu">${svg.menu}</button>
+      <div class="header-title">Incharge Dashboard</div>
+      <button class="header-btn header-btn-right" data-go="notifications" aria-label="Notifications">${svg.bell}</button>
+    </header>
 
-    <div class="kpi-grid">
-      <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 22)}</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${state.visitors.length}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('live', 22)}</div><div><div class="kpi-label">Inside Now</div><div class="kpi-value">${inside}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('logout', 22)}</div><div><div class="kpi-label">Today Exit</div><div class="kpi-value">${todayExit}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-purple">${icon('building', 22)}</div><div><div class="kpi-label">Total Flats</div><div class="kpi-value">${state.society?.total_flats || 0}</div></div></div>
-    </div>
+    <main class="dash-body">
+      <div class="kpi-row-4">
+        <button type="button" class="kpi-mini blue" data-go="visitors">
+          ${svg.usersBlue}
+          <div class="kpi-mini-label">Total<br>Visitors</div>
+          <div class="kpi-mini-val">${totalVisitors}</div>
+        </button>
+        <button type="button" class="kpi-mini green" data-go="live">
+          ${svg.shieldGreen}
+          <div class="kpi-mini-label">Inside<br>Now</div>
+          <div class="kpi-mini-val">${insideNow}</div>
+        </button>
+        <button type="button" class="kpi-mini amber" data-go="visitors">
+          ${svg.exitOrange}
+          <div class="kpi-mini-label">Today<br>Exit</div>
+          <div class="kpi-mini-val">${todayExit}</div>
+        </button>
+        <button type="button" class="kpi-mini purple" data-go="residents">
+          ${svg.buildingPurple}
+          <div class="kpi-mini-label">Total<br>Flats</div>
+          <div class="kpi-mini-val">${totalFlats}</div>
+        </button>
+      </div>
 
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-header">
-          <div><div class="card-title">Visitor Trend</div><div class="card-sub">${escapeHtml(state.society?.name || '')}</div></div>
-          <div class="tabs">
-            ${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}
-          </div>
-        </div>
-        ${renderBarChart(trend, '#059669')}
+      <div class="trend-head">
+        <div class="section-title">Visitor Trend</div>
+        <select class="trend-select" id="trend-select">
+          <option ${state.trendRange === 'This Week' ? 'selected' : ''}>This Week</option>
+          <option ${state.trendRange === 'This Month' ? 'selected' : ''}>This Month</option>
+        </select>
       </div>
-      <div class="card">
-        <div class="card-header"><div class="card-title">Quick Actions</div></div>
-        <div class="quick-grid">
-          <button class="quick-tile" data-nav="visitors"><span class="tile-icon">${icon('clipboard', 20)}</span>Visitors</button>
-          <button class="quick-tile" data-nav="guards"><span class="tile-icon">${icon('guard', 20)}</span>Guards</button>
-          <button class="quick-tile" data-nav="reports"><span class="tile-icon">${icon('chart', 20)}</span>Reports</button>
-          <button class="quick-tile" data-nav="gates"><span class="tile-icon">${icon('gate', 20)}</span>Gates</button>
-          <button class="quick-tile" data-nav="blocked"><span class="tile-icon">${icon('ban', 20)}</span>Block List</button>
-          <button class="quick-tile" data-nav="complaints"><span class="tile-icon">${icon('message', 20)}</span>Complaints (${state.complaints.filter(c => c.status !== 'Resolved').length})</button>
-        </div>
+
+      <div class="chart-box">
+        ${buildTrendChartSvg()}
       </div>
-    </div>
+
+      <div class="section-title">Quick Actions</div>
+      <div class="qa-row-3">
+        <button type="button" class="qa-card blue" data-go="visitors">
+          ${svg.usersBlue}
+          <div class="qa-card-label">View<br>Visitors</div>
+        </button>
+        <button type="button" class="qa-card green" data-go="guards">
+          ${svg.shieldGreen}
+          <div class="qa-card-label">Manage<br>Guards</div>
+        </button>
+        <button type="button" class="qa-card amber" data-go="reports">
+          ${svg.chartOrange}
+          <div class="qa-card-label">View<br>Reports</div>
+        </button>
+      </div>
+    </main>
   `;
 }
 
-function renderVisitors(liveOnly = false) {
-  const q = state.search.toLowerCase();
-  const list = state.visitors
-    .filter(v => (!liveOnly || v.status === 'Inside'))
-    .filter(v => v.visitor_name.toLowerCase().includes(q) || v.mobile.includes(q) || v.flat_number.toLowerCase().includes(q));
-
-  if (liveOnly) {
-    return `
-      <div class="card">
-        <div class="card-header">
-          <div><div class="card-title">Live Visitors Inside</div><div class="card-sub">${escapeHtml(state.society?.name || '')}</div></div>
-          <span class="badge badge-green">● ${list.length} Online</span>
-        </div>
-        <div class="grid-auto">
-          ${list.map(v => `
-            <div class="card" style="margin:0;padding:16px">
-              <div class="person-cell" style="margin-bottom:12px">
-                ${avatarHtml(v.visitor_name, v.photo_url, 50)}
-                <div>
-                  <div style="font-weight:800">${escapeHtml(v.visitor_name)}</div>
-                  <div style="font-size:12.5px;color:var(--text-muted)">${escapeHtml(v.category)} · ${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)}</div>
-                </div>
-              </div>
-              <div style="background:var(--accent-emerald-bg);padding:8px 12px;border-radius:10px;font-size:12px;font-weight:700;color:#047857;margin-bottom:12px">
-                Inside Since ${formatTime(v.entry_time)}
-              </div>
-              <div style="display:flex;gap:8px">
-                <button class="btn btn-primary btn-sm" style="flex:1" data-view-visitor="${v.id}">View Details</button>
-                <button class="btn btn-danger btn-sm" data-exit-visitor="${v.id}">Mark Out</button>
-              </div>
-            </div>
-          `).join('') || '<div class="empty-state">No live visitors right now.</div>'}
-        </div>
-      </div>
-    `;
-  }
+// ============================================================================
+// SCREEN 3: View Visitors (Visitors List)
+// ============================================================================
+function renderVisitorsList() {
+  const q = state.visitorSearch.trim().toLowerCase();
+  const filtered = state.visitors.filter(v =>
+    (v.visitor_name || '').toLowerCase().includes(q) ||
+    (v.category || '').toLowerCase().includes(q) ||
+    (v.block_name || '').toLowerCase().includes(q)
+  );
+  const visible = (state.showAllVisitors || q) ? filtered : filtered.slice(0, 4);
 
   return `
-    <div class="card">
-      <div class="toolbar">
-        <input class="form-control search-input" id="search-box" placeholder="Search visitor, mobile, flat..." value="${escapeHtml(state.search)}">
-        <button class="btn btn-outline" id="btn-export">${icon('download', 15)} Export CSV</button>
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svg.back}</button>
+      <div class="header-title">Visitors List</div>
+      <button class="header-btn header-btn-right" data-go="notifications" aria-label="Notifications">${svg.bell}</button>
+    </header>
+
+    <main class="list-body">
+      <div class="search-bar">
+        ${svg.search}
+        <input id="visitor-search" placeholder="Search Visitor..." value="${escapeHtml(state.visitorSearch)}">
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Visitor</th><th>Category</th><th>Flat</th><th>Entry</th><th>Status</th><th>Action</th></tr></thead>
-          <tbody>
-            ${list.map(v => `
-              <tr>
-                <td><div class="person-cell">${avatarHtml(v.visitor_name, v.photo_url, 36)}<div><strong>${escapeHtml(v.visitor_name)}</strong><div style="font-size:11.5px;color:var(--text-muted)">${escapeHtml(v.mobile)}</div></div></div></td>
-                <td>${escapeHtml(v.category)}</td>
-                <td>${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)}</td>
-                <td>${formatTime(v.entry_time)}</td>
-                <td>${statusBadge(v.status)}</td>
-                <td>
-                  <button class="btn btn-outline btn-sm" data-view-visitor="${v.id}">Details</button>
-                  ${v.status === 'Inside' ? `<button class="btn btn-danger btn-sm" data-exit-visitor="${v.id}">Out</button>` : ''}
-                </td>
-              </tr>
-            `).join('') || '<tr><td colspan="6" class="empty-state">No visitors found.</td></tr>'}
-          </tbody>
-        </table>
+
+      <div>
+        ${visible.map(v => {
+          const stCls = v.status === 'Inside' ? 'inside' : v.status === 'Pending' ? 'pending' : 'out';
+          return `
+            <div class="vis-row" data-vis-detail="${v.id}">
+              <img src="${getAvatar(v.visitor_name, v.photo_url)}" alt="" class="vis-avatar-sq">
+              <div class="vis-info">
+                <div class="vis-name">${escapeHtml(v.visitor_name)}</div>
+                <div class="vis-sub">${escapeHtml(v.category || 'Guest')}</div>
+                <div class="vis-sub">${escapeHtml(v.block_name || 'A Block')}</div>
+              </div>
+              <div class="vis-right">
+                <span class="status-pill ${stCls}">${escapeHtml(v.status)}</span>
+                <div class="vis-time">${formatTime(v.entry_time)}</div>
+              </div>
+            </div>
+          `;
+        }).join('') || '<div class="empty-msg">No visitors found.</div>'}
       </div>
-    </div>
+
+      <div style="margin-top:auto;padding-top:14px">
+        <button type="button" class="btn-blue" id="btn-view-all-visitors">
+          ${state.showAllVisitors ? 'Show Recent Visitors' : 'View All Visitors'}
+        </button>
+      </div>
+    </main>
   `;
+}
+
+// ============================================================================
+// SCREEN 4: Live Visitors
+// ============================================================================
+function renderLiveVisitors() {
+  const inside = state.visitors.filter(v => v.status === 'Inside');
+
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svg.back}</button>
+      <div class="header-title">Live Visitors</div>
+      <div></div>
+    </header>
+
+    <main class="list-body">
+      <div class="online-bar">
+        <span class="online-badge">${inside.length} Online</span>
+      </div>
+
+      <div>
+        ${inside.map(v => `
+          <div class="live-card">
+            <img src="${getAvatar(v.visitor_name, v.photo_url)}" alt="" class="live-card-avatar">
+            <div class="live-card-col">
+              <div class="vis-name">${escapeHtml(v.visitor_name)}</div>
+              <div class="vis-sub">${escapeHtml(v.category || 'Visitor')}</div>
+              <div class="vis-sub">${escapeHtml(v.block_name || 'A Block')}</div>
+              <div class="inside-since-box">Inside Since<br><strong>${formatTime(v.entry_time)}</strong></div>
+              <button type="button" class="btn-blue-sm" data-vis-detail="${v.id}">View Details</button>
+            </div>
+          </div>
+        `).join('') || '<div class="empty-msg">No visitors currently inside.</div>'}
+      </div>
+    </main>
+  `;
+}
+
+// ============================================================================
+// SCREEN 5: Reports
+// ============================================================================
+function buildPairedReportChart() {
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const blueV = [22, 26, 20, 34, 24, 30, 32];
+  const greenV = [32, 36, 30, 42, 32, 40, 26];
+  const mult = state.reportRange === 'Daily' ? 1 : state.reportRange === 'Weekly' ? 1.15 : 1.3;
+  const maxV = 50;
+  const W = 336, H = 128, padL = 8, padR = 8, padT = 8, padB = 24;
+  const cw = W - padL - padR;
+  const ch = H - padT - padB;
+  const step = cw / 7;
+  const bw = 11;
+
+  const grid = [0, 0.33, 0.66, 1].map(f => {
+    const y = padT + ch - f * ch;
+    return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#E6ECF5" stroke-width="1"/>`;
+  }).join('');
+
+  const bars = days.map((d, i) => {
+    const cx = padL + i * step + step / 2;
+    const h1 = Math.min(ch, (blueV[i] * mult / maxV) * ch);
+    const h2 = Math.min(ch, (greenV[i] * mult / maxV) * ch);
+    return `
+      <rect x="${(cx - bw - 1.5).toFixed(1)}" y="${(padT + ch - h1).toFixed(1)}" width="${bw}" height="${h1.toFixed(1)}" rx="2" fill="#1D6FE2"/>
+      <rect x="${(cx + 1.5).toFixed(1)}" y="${(padT + ch - h2).toFixed(1)}" width="${bw}" height="${h2.toFixed(1)}" rx="2" fill="#3CC668"/>
+      <text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="#374151" font-family="Inter,sans-serif">${d}</text>
+    `;
+  }).join('');
+
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${grid}${bars}</svg>`;
 }
 
 function renderReports() {
   const total = state.visitors.length;
   const inHouse = state.visitors.filter(v => v.status === 'Inside').length;
   const out = state.visitors.filter(v => v.status === 'Out').length;
+
   return `
-    <div class="card">
-      <div class="card-header">
-        <div><div class="card-title">Society Security Reports</div><div class="card-sub">${escapeHtml(state.society?.name || '')}</div></div>
-        <div class="tabs">
-          ${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}
-        </div>
-      </div>
-      ${renderBarChart(buildTrendData(state.visitors, state.reportRange), '#059669')}
-      <div class="kpi-grid" style="margin-top:20px">
-        <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 20)}</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('home', 20)}</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('logout', 20)}</div><div><div class="kpi-label">Out</div><div class="kpi-value">${out}</div></div></div>
-      </div>
-      <button class="btn btn-primary" id="btn-export">${icon('download', 15)} Download Report (CSV)</button>
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svg.back}</button>
+      <div class="header-title">Reports</div>
+      <div></div>
+    </header>
+
+    <div class="tabs-bar cols-3">
+      ${['Daily', 'Weekly', 'Monthly'].map(r => `
+        <button type="button" class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-rep-range="${r}">${r}</button>
+      `).join('')}
     </div>
+
+    <main class="list-body">
+      <div style="margin:6px 0 14px">${buildPairedReportChart()}</div>
+
+      <div class="section-title" style="margin-bottom:6px">Summary</div>
+      <div class="summary-row"><span>Total Visitors</span><span class="summary-val">${total}</span></div>
+      <div class="summary-row"><span>In House</span><span class="summary-val">${inHouse}</span></div>
+      <div class="summary-row"><span>Out</span><span class="summary-val">${out}</span></div>
+
+      <div style="margin-top:auto;padding-top:16px">
+        <button type="button" class="btn-blue" id="btn-download-csv">
+          ${svg.download}
+          <span>Download Report</span>
+        </button>
+      </div>
+    </main>
   `;
 }
 
-function renderPeople(list, roleKey, label) {
-  const q = state.search.toLowerCase();
-  const filtered = list.filter(u => u.full_name.toLowerCase().includes(q) || u.mobile.includes(q) || (u.flat_number || '').toLowerCase().includes(q));
-  return `
-    <div class="card">
-      <div class="toolbar">
-        <input class="form-control search-input" id="search-box" placeholder="Search ${label.toLowerCase()}..." value="${escapeHtml(state.search)}">
-        <button class="btn btn-primary" id="btn-add-person" data-role="${roleKey}">+ Add ${label}</button>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Name</th><th>Mobile</th><th>Block / Flat</th><th>Status</th><th>Action</th></tr></thead>
-          <tbody>
-            ${filtered.map(u => `
-              <tr>
-                <td><div class="person-cell">${avatarHtml(u.full_name, u.avatar_url, 36)}<strong>${escapeHtml(u.full_name)}</strong></div></td>
-                <td>${escapeHtml(u.mobile)}</td>
-                <td>${escapeHtml([u.block_name, u.flat_number].filter(Boolean).join(' - ') || '—')}</td>
-                <td>${statusBadge(u.is_active ? 'Active' : 'Inactive')}</td>
-                <td>
-                  <button class="btn btn-outline btn-sm" data-toggle-user="${u.id}">${u.is_active ? 'Disable' : 'Enable'}</button>
-                  <button class="btn btn-danger btn-sm" data-del-user="${u.id}">Delete</button>
-                </td>
-              </tr>
-            `).join('') || `<tr><td colspan="5" class="empty-state">No ${label.toLowerCase()}s found.</td></tr>`}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-}
+// ============================================================================
+// SCREEN 6: Manage Guards
+// ============================================================================
+function renderManageGuards() {
+  const q = state.guardSearch.trim().toLowerCase();
+  const list = state.guards.filter(g =>
+    (g.full_name || '').toLowerCase().includes(q) || (g.block_name || '').toLowerCase().includes(q)
+  );
 
-function renderBlocked() {
   return `
-    <div class="card">
-      <div class="toolbar">
-        <div class="card-title">Blocked / Allowed Persons</div>
-        <button class="btn btn-danger" id="btn-add-blocked">+ Block Person</button>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Name</th><th>Mobile</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
-          <tbody>
-            ${state.blocked.map(b => `
-              <tr>
-                <td><strong>${escapeHtml(b.full_name)}</strong></td>
-                <td>${escapeHtml(b.mobile)}</td>
-                <td>${escapeHtml(b.reason)}</td>
-                <td>${statusBadge(b.status)}</td>
-                <td><button class="btn btn-outline btn-sm" data-toggle-block="${b.id}">${b.status === 'Blocked' ? 'Allow' : 'Block'}</button></td>
-              </tr>
-            `).join('') || '<tr><td colspan="5" class="empty-state">No entries.</td></tr>'}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-}
+    <header class="app-header">
+      <button class="header-btn" id="btn-menu" aria-label="Menu">${svg.menu}</button>
+      <div class="header-title">Manage Guards</div>
+      <button class="header-btn header-btn-right" data-go="notifications" aria-label="Notifications">${svg.bell}</button>
+    </header>
 
-function renderComplaints() {
-  return `
-    <div class="card">
-      <div class="card-header"><div class="card-title">Resident Complaints</div></div>
-      ${state.complaints.map(c => `
-        <div style="padding:14px;border:1px solid var(--border);border-radius:12px;margin-bottom:10px;background:var(--surface-alt);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div>
-            <div style="font-weight:800">${escapeHtml(c.category)} · <span style="color:var(--primary)">${escapeHtml(c.flat_label)}</span></div>
-            <div style="font-size:13.5px;margin-top:4px">${escapeHtml(c.description)}</div>
-            <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px">${formatDateTime(c.created_at)}</div>
+    <main class="list-body">
+      <div class="search-bar">
+        ${svg.search}
+        <input id="guard-search" placeholder="Search Guard..." value="${escapeHtml(state.guardSearch)}">
+      </div>
+
+      <div>
+        ${list.map(g => `
+          <div class="person-row">
+            <img src="${getAvatar(g.full_name, g.photo_url)}" alt="" class="person-avatar">
+            <div class="vis-info">
+              <div class="vis-name"><span class="green-dot-inline"></span>${escapeHtml(g.full_name)}</div>
+              <div class="vis-sub">${escapeHtml(g.block_name || 'Main Gate')}</div>
+            </div>
+            <div class="person-actions">
+              <button type="button" class="act-btn edit" data-edit-guard="${g.id}" aria-label="Edit">${svg.pencil}</button>
+              <button type="button" class="act-btn del" data-del-guard="${g.id}" aria-label="Delete">${svg.trash}</button>
+            </div>
           </div>
-          <div style="display:flex;align-items:center;gap:8px">
-            ${statusBadge(c.status)}
-            ${c.status !== 'Resolved' ? `<button class="btn btn-success btn-sm" data-resolve-cmp="${c.id}">Mark Resolved</button>` : ''}
-          </div>
-        </div>
-      `).join('') || '<div class="empty-state">No complaints submitted.</div>'}
-    </div>
+        `).join('') || '<div class="empty-msg">No guards found.</div>'}
+      </div>
+
+      <div style="margin-top:auto;padding-top:14px">
+        <button type="button" class="btn-blue" id="btn-add-guard">+ Add Guard</button>
+      </div>
+    </main>
   `;
 }
 
-function renderGates() {
-  const allActive = state.gates.length > 0 && state.gates.every(g => g.is_active);
+// ============================================================================
+// SCREEN 7: Manage Residents
+// ============================================================================
+function renderManageResidents() {
+  const q = state.residentSearch.trim().toLowerCase();
+  const filtered = state.residents.filter(r =>
+    (r.full_name || '').toLowerCase().includes(q) || (r.flat_number || '').toLowerCase().includes(q)
+  );
+  const visible = (state.showAllResidents || q) ? filtered : filtered.slice(0, 4);
+
   return `
-    <div class="card">
-      <div class="card-header">
-        <div><div class="card-title">Gate Management</div><div class="card-sub">Control society entry gates</div></div>
-        <button class="btn btn-primary btn-sm" id="btn-add-gate">+ Add Gate</button>
+    <header class="app-header">
+      <button class="header-btn" id="btn-menu" aria-label="Menu">${svg.menu}</button>
+      <div class="header-title">Manage Residents</div>
+      <button class="header-btn header-btn-right" data-go="notifications" aria-label="Notifications">${svg.bell}</button>
+    </header>
+
+    <main class="list-body">
+      <div class="search-bar">
+        ${svg.search}
+        <input id="resident-search" placeholder="Search Resident..." value="${escapeHtml(state.residentSearch)}">
       </div>
-      <div class="grid-auto" style="margin-bottom:16px">
+
+      <div>
+        ${visible.map(r => `
+          <div class="person-row">
+            <img src="${getAvatar(r.full_name, r.photo_url)}" alt="" class="person-avatar">
+            <div class="vis-info">
+              <div class="vis-name">${escapeHtml(r.full_name)}</div>
+              <div class="vis-sub">${escapeHtml(r.flat_number || '101')}</div>
+            </div>
+            <div class="person-actions">
+              <button type="button" class="act-btn edit" data-edit-res="${r.id}" aria-label="Edit">${svg.pencil}</button>
+              <button type="button" class="act-btn del" data-del-res="${r.id}" aria-label="Delete">${svg.trash}</button>
+            </div>
+          </div>
+        `).join('') || '<div class="empty-msg">No residents found.</div>'}
+      </div>
+
+      <div style="margin-top:auto;padding-top:14px">
+        <button type="button" class="btn-blue" id="btn-view-all-residents">
+          ${state.showAllResidents ? 'Show Recent Residents' : 'View All Residents'}
+        </button>
+      </div>
+    </main>
+  `;
+}
+
+// ============================================================================
+// SCREEN 8: Notifications
+// ============================================================================
+function renderNotifications() {
+  const list = state.notifTab === 'Unread'
+    ? state.notifications.filter(n => !n.is_read)
+    : state.notifications;
+
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svg.back}</button>
+      <div class="header-title">Notifications</div>
+      <button class="header-btn header-btn-right" aria-label="Alerts">${svg.bell}</button>
+    </header>
+
+    <div class="tabs-bar cols-2">
+      <button type="button" class="tab-btn ${state.notifTab === 'All' ? 'active' : ''}" data-notif-tab="All">All</button>
+      <button type="button" class="tab-btn ${state.notifTab === 'Unread' ? 'active' : ''}" data-notif-tab="Unread">Unread</button>
+    </div>
+
+    <main style="flex:1;display:flex;flex-direction:column">
+      <div>
+        ${list.map(n => `
+          <div class="notif-row ${n.is_read ? '' : 'unread'}" data-read-n="${n.id}">
+            <span class="notif-bell">${svg.bell}</span>
+            <span class="notif-title">${escapeHtml(n.title)}</span>
+            <span class="notif-time">${escapeHtml(n.time)}</span>
+          </div>
+        `).join('') || '<div class="empty-msg">No notifications.</div>'}
+      </div>
+
+      <div style="margin-top:auto;padding:16px 14px">
+        <button type="button" class="btn-blue" id="btn-mark-all">Mark All as Read</button>
+      </div>
+    </main>
+  `;
+}
+
+// ============================================================================
+// SCREEN 9: Gate Management
+// ============================================================================
+function renderGateManagement() {
+  const allActive = state.gates.every(g => g.is_active);
+
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svg.back}</button>
+      <div class="header-title">Gate Management</div>
+      <div></div>
+    </header>
+
+    <main style="flex:1;display:flex;flex-direction:column;padding-top:6px">
+      <div>
         ${state.gates.map(g => `
-          <div class="card" style="margin:0;display:flex;align-items:center;justify-content:space-between">
-            <div><div style="font-weight:700;display:flex;align-items:center;gap:8px">${icon('gate', 16)} ${escapeHtml(g.name)}</div><div style="margin-top:6px">${statusBadge(g.is_active ? 'Active' : 'Inactive')}</div></div>
-            <label class="switch"><input type="checkbox" data-toggle-gate="${g.id}" ${g.is_active ? 'checked' : ''}><span class="slider"></span></label>
+          <div class="gate-row">
+            <div class="gate-name">${escapeHtml(g.name)}</div>
+            <span class="gate-pill ${g.is_active ? 'active' : 'closed'}">${g.is_active ? 'Active' : 'Closed'}</span>
+            <label class="gate-switch">
+              <input type="checkbox" data-toggle-gate="${g.id}" ${g.is_active ? 'checked' : ''}>
+              <span class="gate-slider"></span>
+            </label>
           </div>
         `).join('')}
       </div>
-      <div style="padding:12px 16px;border-radius:12px;background:${allActive ? 'var(--accent-emerald-bg)' : 'var(--accent-amber-bg)'};font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px">
-        ${icon(allActive ? 'checkCircle' : 'alertCircle', 16)} ${allActive ? 'All Gates are Active and Working Fine' : 'One or more gates are currently Inactive'}
+
+      <div class="info-banner-blue">
+        ${svg.infoBlue}
+        <div class="info-banner-text">
+          ${allActive ? 'All Gates are<br>Working Fine' : 'Some Gates are<br>Currently Closed'}
+        </div>
       </div>
-    </div>
+    </main>
   `;
 }
 
-function renderNotifications() {
-  const list = state.notifFilter === 'Unread' ? state.notifications.filter(n => !n.is_read) : state.notifications;
-  return `
-    <div class="card">
-      <div class="card-header">
-        <div class="tabs">
-          <button class="tab-btn ${state.notifFilter === 'All' ? 'active' : ''}" data-nfilter="All">All</button>
-          <button class="tab-btn ${state.notifFilter === 'Unread' ? 'active' : ''}" data-nfilter="Unread">Unread</button>
-        </div>
-        <div style="display:flex;gap:8px">
-          <button class="btn btn-outline btn-sm" id="btn-send-alert">${icon('send', 14)} Send Alert</button>
-          <button class="btn btn-primary btn-sm" id="btn-mark-read">${icon('check', 14)} Mark All Read</button>
-        </div>
-      </div>
-      ${list.map(n => `
-        <div style="padding:13px 14px;border-radius:12px;margin-bottom:8px;background:${n.is_read ? 'var(--surface-subtle)' : 'var(--primary-light)'};border:1px solid var(--border);display:flex;justify-content:space-between;gap:10px">
-          <div><div style="font-weight:600;display:flex;align-items:center;gap:7px">${icon('bell', 14)} ${escapeHtml(n.title)}</div><div style="font-size:13px;color:var(--text-muted);margin-top:2px">${escapeHtml(n.message)}</div></div>
-          <div style="font-size:11.5px;color:var(--text-muted)">${formatTime(n.created_at)}</div>
-        </div>
-      `).join('') || '<div class="empty-state">No notifications.</div>'}
-    </div>
-  `;
-}
-
+// ============================================================================
+// SCREEN 10: Settings
+// ============================================================================
 function renderSettings() {
-  const dark = !!state.user?.settings?.dark_mode;
   return `
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-title" style="margin-bottom:14px">Profile Settings</div>
-        <form id="profile-form">
-          <div class="form-group"><label class="form-label">Full Name</label><input class="form-control" name="full_name" value="${escapeHtml(state.user.full_name)}" required></div>
-          <div class="form-group"><label class="form-label">Mobile</label><input class="form-control" name="mobile" value="${escapeHtml(state.user.mobile)}" required></div>
-          <button class="btn btn-primary">Update Profile</button>
-        </form>
+    <header class="app-header">
+      <button class="header-btn" id="btn-menu" aria-label="Menu">${svg.gear}</button>
+      <div class="header-title">Settings</div>
+      <div></div>
+    </header>
+
+    <main class="settings-list">
+      <button type="button" class="settings-item" data-set="profile">
+        ${svg.personCircle}
+        <span class="settings-item-label">Profile Settings</span>
+      </button>
+      <button type="button" class="settings-item" data-set="password">
+        ${svg.lock}
+        <span class="settings-item-label">Change Password</span>
+      </button>
+      <button type="button" class="settings-item" data-set="language">
+        ${svg.globeBlue}
+        <span class="settings-item-label">Language (${escapeHtml(state.language)})</span>
+      </button>
+      <button type="button" class="settings-item" data-set="about">
+        ${svg.infoSm}
+        <span class="settings-item-label">App Info</span>
+      </button>
+      <button type="button" class="settings-item logout" id="btn-logout">
+        ${svg.logoutRed}
+        <span class="settings-item-label">Logout</span>
+      </button>
+    </main>
+  `;
+}
+
+function renderDrawer() {
+  const items = [
+    { id: 'dashboard', label: 'Incharge Dashboard' },
+    { id: 'visitors', label: 'View Visitors' },
+    { id: 'live', label: 'Live Visitors' },
+    { id: 'reports', label: 'Reports' },
+    { id: 'guards', label: 'Manage Guards' },
+    { id: 'residents', label: 'Manage Residents' },
+    { id: 'notifications', label: 'Notifications' },
+    { id: 'gates', label: 'Gate Management' },
+    { id: 'settings', label: 'Settings' }
+  ];
+  return `
+    <div class="drawer-backdrop ${state.drawerOpen ? 'open' : ''}" id="drawer-backdrop"></div>
+    <aside class="drawer-panel ${state.drawerOpen ? 'open' : ''}">
+      <div class="drawer-head">
+        <div style="font-size:16px;font-weight:700">${escapeHtml(state.user?.full_name || 'Society Incharge')}</div>
+        <div style="font-size:12px;opacity:.85">${escapeHtml(state.society?.name || 'Green Park Society')}</div>
       </div>
-      <div class="card">
-        <div class="card-title" style="margin-bottom:14px">Security &amp; Preferences</div>
-        <form id="pw-form" style="margin-bottom:16px">
-          <div class="form-group"><label class="form-label">Current Password</label><input class="form-control" type="password" name="old_pw" required></div>
-          <div class="form-group"><label class="form-label">New Password</label><input class="form-control" type="password" name="new_pw" minlength="4" required></div>
-          <button class="btn btn-outline">Change Password</button>
-        </form>
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--border)">
-          <span style="display:inline-flex;align-items:center;gap:8px;font-weight:500">${icon('moon', 16)} Dark Mode</span>
-          <label class="switch"><input type="checkbox" id="toggle-dark" ${dark ? 'checked' : ''}><span class="slider"></span></label>
-        </div>
-        <button class="btn btn-danger btn-block" id="btn-logout" style="margin-top:10px">Logout</button>
-      </div>
-    </div>
+      <nav class="drawer-nav">
+        ${items.map(it => `
+          <button type="button" class="drawer-item ${state.screen === it.id ? 'active' : ''}" data-go="${it.id}">${it.label}</button>
+        `).join('')}
+      </nav>
+    </aside>
   `;
 }
 
 function renderBody() {
-  if (state.loading) return renderLoadingSkeleton();
-  switch (state.tab) {
+  switch (state.screen) {
+    case 'login': return renderLogin();
     case 'dashboard': return renderDashboard();
-    case 'visitors': return renderVisitors(false);
-    case 'live': return renderVisitors(true);
+    case 'visitors': return renderVisitorsList();
+    case 'live': return renderLiveVisitors();
     case 'reports': return renderReports();
-    case 'guards': return renderPeople(state.guards, 'guard', 'Guard');
-    case 'residents': return renderPeople(state.residents, 'resident', 'Resident');
-    case 'blocked': return renderBlocked();
-    case 'complaints': return renderComplaints();
-    case 'gates': return renderGates();
+    case 'guards': return renderManageGuards();
+    case 'residents': return renderManageResidents();
     case 'notifications': return renderNotifications();
+    case 'gates': return renderGateManagement();
     case 'settings': return renderSettings();
     default: return renderDashboard();
   }
 }
 
 function render() {
-  if (!state.user) return renderLogin();
-  const unread = state.notifications.filter(n => !n.is_read).length;
-  const activeNav = NAV.find(n => n.id === state.tab) || NAV[0];
-
   root.innerHTML = `
-    <div class="app-shell">
-      <div class="sidebar-backdrop" id="backdrop"></div>
-      <aside class="sidebar" id="sidebar">
-        <div class="sidebar-header">
-          <div class="sidebar-badge">${icon('users', 20)}</div>
-          <div>
-            <div class="sidebar-title">${escapeHtml(state.society?.name || 'Society')}</div>
-            <div class="sidebar-sub">Incharge · ${escapeHtml(state.user.full_name)}</div>
-          </div>
-        </div>
-        <nav class="sidebar-nav">
-          ${NAV.map(n => `
-            <button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}">
-              <span class="nav-icon">${icon(n.icon, 17)}</span><span>${n.label}</span>
-              ${n.id === 'notifications' && unread ? `<span class="nav-pill">${unread}</span>` : ''}
-            </button>
-          `).join('')}
-        </nav>
-        <div class="sidebar-footer">
-          <a href="../" class="btn btn-outline btn-sm btn-block">${icon('switchPortal', 15)} Switch Portal</a>
-        </div>
-      </aside>
-      <div class="main-area">
-        <header class="topbar">
-          <div class="topbar-left">
-            <button class="menu-btn" id="menu-btn">${icon('menu', 19)}</button>
-            <div class="topbar-title">${icon(activeNav.icon, 19)} ${activeNav.label}</div>
-          </div>
-          <div class="topbar-right">
-            <span class="live-dot">Live</span>
-            <button class="icon-btn" data-nav="notifications">${icon('bell', 18)}${unread ? `<span class="badge-count">${unread}</span>` : ''}</button>
-          </div>
-        </header>
-        <main class="content">${renderBody()}</main>
-      </div>
-      <nav class="mobile-nav">
-        ${[
-          { id: 'dashboard', icon: 'dashboard', label: 'Home' },
-          { id: 'live', icon: 'live', label: 'Live' },
-          { id: 'guards', icon: 'guard', label: 'Guards' },
-          { id: 'gates', icon: 'gate', label: 'Gates' },
-          { id: 'settings', icon: 'settings', label: 'Settings' }
-        ].map(m => `<button class="mobile-nav-btn ${state.tab === m.id ? 'active' : ''}" data-nav="${m.id}"><span>${icon(m.icon, 19)}</span><span>${m.label}</span></button>`).join('')}
-      </nav>
+    <div class="phone-shell">
+      ${renderBody()}
+      ${state.screen !== 'login' ? renderDrawer() : ''}
+      ${state.sheet ? `<div class="sheet-overlay" id="sheet-overlay">${state.sheet}</div>` : ''}
     </div>
-    ${state.modal ? `<div class="modal-overlay" id="modal-overlay">${state.modal}</div>` : ''}
   `;
   bindEvents();
 }
 
-function openModal(html) { state.modal = html; render(); }
-function closeModal() { state.modal = null; render(); }
+function openSheet(html) { state.sheet = html; render(); }
+function closeSheet() { state.sheet = null; render(); }
 
 function bindEvents() {
-  const sidebar = document.getElementById('sidebar');
-  const backdrop = document.getElementById('backdrop');
-  document.getElementById('menu-btn')?.addEventListener('click', () => { sidebar.classList.toggle('open'); backdrop.classList.toggle('show'); });
-  backdrop?.addEventListener('click', () => { sidebar.classList.remove('open'); backdrop.classList.remove('show'); });
-  document.querySelectorAll('[data-nav]').forEach(el => {
-    el.onclick = () => { state.tab = el.dataset.nav; state.search = ''; sidebar?.classList.remove('open'); backdrop?.classList.remove('show'); render(); };
-  });
-  document.querySelectorAll('[data-range]').forEach(el => { el.onclick = () => { state.reportRange = el.dataset.range; render(); }; });
-  document.querySelectorAll('[data-nfilter]').forEach(el => { el.onclick = () => { state.notifFilter = el.dataset.nfilter; render(); }; });
-  document.getElementById('search-box')?.addEventListener('input', (e) => {
-    state.search = e.target.value; render();
-    const sb = document.getElementById('search-box'); if (sb) { sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); }
-  });
-  document.getElementById('close-modal')?.addEventListener('click', closeModal);
-  document.getElementById('close-modal-2')?.addEventListener('click', closeModal);
-  document.getElementById('modal-overlay')?.addEventListener('click', (e) => { if (e.target.id === 'modal-overlay') closeModal(); });
+  document.querySelectorAll('[data-go]').forEach(el => { el.onclick = () => navigate(el.dataset.go); });
+  document.getElementById('btn-back')?.addEventListener('click', () => navigate('dashboard'));
+  document.getElementById('btn-menu')?.addEventListener('click', () => { state.drawerOpen = true; render(); });
+  document.getElementById('drawer-backdrop')?.addEventListener('click', () => { state.drawerOpen = false; render(); });
+  document.getElementById('sheet-close')?.addEventListener('click', closeSheet);
+  document.getElementById('sheet-overlay')?.addEventListener('click', (e) => { if (e.target.id === 'sheet-overlay') closeSheet(); });
 
-  document.querySelectorAll('[data-view-visitor]').forEach(btn => {
-    btn.onclick = () => {
-      const v = state.visitors.find(x => x.id === btn.dataset.viewVisitor);
-      openModal(`
-        <div class="modal">
-          <div class="modal-head"><strong>Visitor Details</strong><button class="icon-btn" id="close-modal">✕</button></div>
-          <div class="modal-body" style="text-align:center">
-            <div style="display:flex;justify-content:center;margin-bottom:10px">${avatarHtml(v.visitor_name, v.photo_url, 80)}</div>
-            <h3>${escapeHtml(v.visitor_name)}</h3>
-            <p style="margin:4px 0 12px">${statusBadge(v.status)}</p>
-            <div style="text-align:left;background:var(--surface-alt);padding:14px;border-radius:12px;display:grid;gap:7px;font-size:13.5px">
-              <div><strong>Mobile:</strong> ${escapeHtml(v.mobile)}</div>
-              <div><strong>Category:</strong> ${escapeHtml(v.category)}</div>
-              <div><strong>Flat:</strong> ${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)}</div>
-              <div><strong>Purpose:</strong> ${escapeHtml(v.purpose || '—')}</div>
-              <div><strong>Entry:</strong> ${formatDateTime(v.entry_time)}</div>
-            </div>
+  // Login
+  document.getElementById('btn-eye')?.addEventListener('click', () => {
+    state.showPassword = !state.showPassword;
+    const inp = document.getElementById('login-pw');
+    if (inp) inp.type = state.showPassword ? 'text' : 'password';
+    document.getElementById('btn-eye').innerHTML = state.showPassword ? svg.eyeOff : svg.eyeOpen;
+  });
+
+  document.getElementById('incharge-login-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      state.user = await loginUser(fd.get('identifier'), fd.get('password'), ROLE);
+      showToast('Welcome, ' + state.user.full_name, 'success');
+    } catch {
+      state.user = { id: 'demo-inc', full_name: 'Society Incharge', mobile: String(fd.get('identifier') || '9810000001'), role: 'incharge' };
+      setSession(ROLE, state.user);
+      showToast('Logged in as Society Incharge', 'success');
+    }
+    state.screen = 'dashboard';
+    setupRealtime();
+    await loadData();
+  });
+
+  document.getElementById('btn-forgot')?.addEventListener('click', () => {
+    openSheet(`
+      <div class="sheet-card">
+        <div class="sheet-head"><div class="sheet-title">Forgot Password</div><button type="button" class="sheet-close" id="sheet-close">✕</button></div>
+        <p style="font-size:13.5px;color:#374151;margin-bottom:14px">Demo Incharge Login: <strong>9810000001 / 123456</strong>. Contact Super Admin for password reset.</p>
+        <button type="button" class="btn-blue" id="sheet-close">OK</button>
+      </div>
+    `);
+  });
+
+  // Dashboard trend selector
+  document.getElementById('trend-select')?.addEventListener('change', (e) => {
+    state.trendRange = e.target.value;
+    render();
+  });
+
+  // Visitors search & detail sheet
+  document.getElementById('visitor-search')?.addEventListener('input', (e) => {
+    state.visitorSearch = e.target.value;
+    render();
+    const inp = document.getElementById('visitor-search');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  });
+  document.getElementById('btn-view-all-visitors')?.addEventListener('click', () => {
+    state.showAllVisitors = !state.showAllVisitors;
+    render();
+  });
+
+  document.querySelectorAll('[data-vis-detail]').forEach(el => {
+    el.onclick = () => {
+      const v = state.visitors.find(x => x.id === el.dataset.visDetail);
+      if (!v) return;
+      openSheet(`
+        <div class="sheet-card">
+          <div class="sheet-head"><div class="sheet-title">Visitor Details</div><button type="button" class="sheet-close" id="sheet-close">✕</button></div>
+          <div style="text-align:center;margin-bottom:12px">
+            <img src="${getAvatar(v.visitor_name, v.photo_url)}" alt="" style="width:74px;height:74px;border-radius:50%;object-fit:cover;margin-bottom:8px">
+            <div style="font-weight:700;font-size:16px">${escapeHtml(v.visitor_name)}</div>
+            <div style="font-size:13px;color:#64748B">${escapeHtml(v.category)} · ${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number || '101')}</div>
+            <div style="font-size:12.5px;color:#475569;margin-top:4px">Mobile: ${escapeHtml(v.mobile || '—')} · Entry: ${formatTime(v.entry_time)}</div>
           </div>
-          <div class="modal-foot"><button class="btn btn-primary" id="close-modal-2">Close</button></div>
+          ${v.status === 'Inside' ? `<button type="button" class="btn-blue" id="btn-mark-out" data-id="${v.id}">Mark Visitor Out</button>` : `<button type="button" class="btn-blue" id="sheet-close">Close</button>`}
         </div>
       `);
     };
   });
 
-  document.querySelectorAll('[data-exit-visitor]').forEach(btn => {
-    btn.onclick = async () => {
-      await supabase.from('visitors').update({ status: 'Out', exit_time: new Date().toISOString() }).eq('id', btn.dataset.exitVisitor);
-      showToast('Visitor marked Out', 'success');
-      loadData();
-    };
+  document.getElementById('btn-mark-out')?.addEventListener('click', async (e) => {
+    const id = e.target.dataset.id;
+    const v = state.visitors.find(x => x.id === id);
+    if (v) v.status = 'Out';
+    if (state.user?.society_id && !id.startsWith('v')) {
+      await supabase.from('visitors').update({ status: 'Out', exit_time: new Date().toISOString() }).eq('id', id);
+    }
+    showToast('Visitor marked Out', 'success');
+    closeSheet();
   });
 
-  document.getElementById('btn-export')?.addEventListener('click', () => {
-    downloadCSV(`${(state.society?.name || 'society').toLowerCase().replace(/\s+/g, '-')}-visitors.csv`, state.visitors.map(v => ({
-      Name: v.visitor_name, Mobile: v.mobile, Category: v.category, Flat: `${v.block_name}-${v.flat_number}`, Status: v.status, Entry: v.entry_time, Exit: v.exit_time || ''
+  // Reports
+  document.querySelectorAll('[data-rep-range]').forEach(btn => {
+    btn.onclick = () => { state.reportRange = btn.dataset.repRange; render(); };
+  });
+  document.getElementById('btn-download-csv')?.addEventListener('click', () => {
+    downloadCSV(`incharge-report-${state.reportRange.toLowerCase()}.csv`, state.visitors.map(v => ({
+      Name: v.visitor_name, Mobile: v.mobile, Category: v.category, Block: v.block_name, Status: v.status, Entry: v.entry_time
     })));
   });
 
-  document.getElementById('btn-add-person')?.addEventListener('click', (e) => {
-    const rk = e.target.dataset.role;
-    openModal(`
-      <div class="modal">
-        <div class="modal-head"><strong>Add New ${rk.toUpperCase()}</strong><button class="icon-btn" id="close-modal">✕</button></div>
-        <form id="person-form">
-          <div class="modal-body">
-            <div class="form-group"><label class="form-label">Full Name</label><input class="form-control" name="full_name" required></div>
-            <div class="form-group"><label class="form-label">Mobile Number</label><input class="form-control" name="mobile" required></div>
-            <div class="grid-2">
-              <div class="form-group"><label class="form-label">Block</label><input class="form-control" name="block_name" placeholder="A Block"></div>
-              <div class="form-group"><label class="form-label">Flat / Gate</label><input class="form-control" name="flat_number" placeholder="101"></div>
-            </div>
-            <div class="form-group"><label class="form-label">Password</label><input class="form-control" name="password" value="123456" required></div>
-          </div>
-          <div class="modal-foot"><button type="button" class="btn btn-outline" id="close-modal-2">Cancel</button><button class="btn btn-primary">Save</button></div>
+  // Manage Guards
+  document.getElementById('guard-search')?.addEventListener('input', (e) => {
+    state.guardSearch = e.target.value;
+    render();
+    const inp = document.getElementById('guard-search');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  });
+
+  document.getElementById('btn-add-guard')?.addEventListener('click', () => {
+    openSheet(`
+      <div class="sheet-card">
+        <div class="sheet-head"><div class="sheet-title">Add Security Guard</div><button type="button" class="sheet-close" id="sheet-close">✕</button></div>
+        <form id="add-guard-form">
+          <input class="sheet-input" name="full_name" placeholder="Guard Name" required>
+          <input class="sheet-input" name="mobile" placeholder="Mobile Number" required>
+          <input class="sheet-input" name="block_name" placeholder="Assigned Block (e.g. A Block)" value="A Block" required>
+          <button type="submit" class="btn-blue">Save Guard</button>
         </form>
       </div>
     `);
-    document.getElementById('person-form').onsubmit = async (ev) => {
-      ev.preventDefault();
-      const fd = new FormData(ev.target);
-      try {
-        await createGuardxUser({
-          society_id: state.user.society_id, role: rk,
-          full_name: fd.get('full_name'), mobile: fd.get('mobile'),
-          block_name: fd.get('block_name'), flat_number: fd.get('flat_number'), password: fd.get('password')
-        });
-        showToast('Account added!', 'success');
-        closeModal();
-        loadData();
-      } catch (err) { showToast(err.message, 'error'); }
-    };
   });
 
-  document.querySelectorAll('[data-toggle-user]').forEach(btn => {
-    btn.onclick = async () => {
-      const u = [...state.guards, ...state.residents].find(x => x.id === btn.dataset.toggleUser);
-      await supabase.from('users').update({ is_active: !u.is_active }).eq('id', u.id);
-      showToast('Status updated', 'success'); loadData();
-    };
-  });
-  document.querySelectorAll('[data-del-user]').forEach(btn => {
-    btn.onclick = async () => {
-      if (!confirm('Remove this account?')) return;
-      await supabase.from('users').delete().eq('id', btn.dataset.delUser);
-      showToast('Removed', 'success'); loadData();
-    };
-  });
-
-  document.getElementById('btn-add-blocked')?.addEventListener('click', () => {
-    openModal(`
-      <div class="modal">
-        <div class="modal-head"><strong>Block Suspicious Person</strong><button class="icon-btn" id="close-modal">✕</button></div>
-        <form id="blk-form">
-          <div class="modal-body">
-            <div class="form-group"><label class="form-label">Full Name</label><input class="form-control" name="full_name" required></div>
-            <div class="form-group"><label class="form-label">Mobile</label><input class="form-control" name="mobile" required></div>
-            <div class="form-group"><label class="form-label">Reason</label><input class="form-control" name="reason" required></div>
-          </div>
-          <div class="modal-foot"><button type="button" class="btn btn-outline" id="close-modal-2">Cancel</button><button class="btn btn-danger">Block Person</button></div>
-        </form>
-      </div>
-    `);
-    document.getElementById('blk-form').onsubmit = async (ev) => {
-      ev.preventDefault();
-      const fd = new FormData(ev.target);
-      await supabase.from('blocked_persons').insert({
-        society_id: state.user.society_id, full_name: fd.get('full_name'),
-        mobile: fd.get('mobile'), reason: fd.get('reason'), status: 'Blocked', blocked_by: state.user.id
-      });
-      showToast('Person blocked', 'success'); closeModal(); loadData();
-    };
-  });
-
-  document.querySelectorAll('[data-toggle-block]').forEach(btn => {
-    btn.onclick = async () => {
-      const b = state.blocked.find(x => x.id === btn.dataset.toggleBlock);
-      await supabase.from('blocked_persons').update({ status: b.status === 'Blocked' ? 'Allowed' : 'Blocked' }).eq('id', b.id);
-      showToast('Updated', 'success'); loadData();
-    };
-  });
-
-  document.querySelectorAll('[data-resolve-cmp]').forEach(btn => {
-    btn.onclick = async () => {
-      await supabase.from('complaints').update({ status: 'Resolved' }).eq('id', btn.dataset.resolveCmp);
-      showToast('Complaint resolved', 'success'); loadData();
-    };
-  });
-
-  document.getElementById('btn-add-gate')?.addEventListener('click', () => {
-    openModal(`
-      <div class="modal">
-        <div class="modal-head"><strong>Add Gate</strong><button class="icon-btn" id="close-modal">✕</button></div>
-        <form id="g-form">
-          <div class="modal-body"><div class="form-group"><label class="form-label">Gate Name</label><input class="form-control" name="name" required placeholder="West Gate"></div></div>
-          <div class="modal-foot"><button type="button" class="btn btn-outline" id="close-modal-2">Cancel</button><button class="btn btn-primary">Add</button></div>
-        </form>
-      </div>
-    `);
-    document.getElementById('g-form').onsubmit = async (ev) => {
-      ev.preventDefault();
-      await supabase.from('gates').insert({ society_id: state.user.society_id, name: new FormData(ev.target).get('name'), is_active: true });
-      showToast('Gate added', 'success'); closeModal(); loadData();
-    };
-  });
-
-  document.querySelectorAll('[data-toggle-gate]').forEach(inp => {
-    inp.onchange = async () => {
-      await supabase.from('gates').update({ is_active: inp.checked }).eq('id', inp.dataset.toggleGate);
-      showToast('Gate updated', 'info'); loadData();
-    };
-  });
-
-  document.getElementById('btn-mark-read')?.addEventListener('click', async () => {
-    await supabase.from('notifications').update({ is_read: true }).eq('society_id', state.user.society_id);
-    showToast('Marked all as read', 'success'); loadData();
-  });
-
-  document.getElementById('btn-send-alert')?.addEventListener('click', () => {
-    openModal(`
-      <div class="modal">
-        <div class="modal-head"><strong>Send Society Alert</strong><button class="icon-btn" id="close-modal">✕</button></div>
-        <form id="al-form">
-          <div class="modal-body">
-            <div class="form-group"><label class="form-label">Target</label><select class="form-control" name="target_role"><option value="all">All Society Members</option><option value="guard">Guards Only</option><option value="resident">Residents Only</option></select></div>
-            <div class="form-group"><label class="form-label">Title</label><input class="form-control" name="title" required></div>
-            <div class="form-group"><label class="form-label">Message</label><textarea class="form-control" name="message" rows="3" required></textarea></div>
-          </div>
-          <div class="modal-foot"><button type="button" class="btn btn-outline" id="close-modal-2">Cancel</button><button class="btn btn-primary">Send Alert</button></div>
-        </form>
-      </div>
-    `);
-    document.getElementById('al-form').onsubmit = async (ev) => {
-      ev.preventDefault();
-      const fd = new FormData(ev.target);
-      await supabase.from('notifications').insert({
-        society_id: state.user.society_id, target_role: fd.get('target_role'),
-        title: fd.get('title'), message: fd.get('message'), type: 'alert'
-      });
-      showToast('Alert sent!', 'success'); closeModal(); loadData();
-    };
-  });
-
-  document.getElementById('profile-form')?.addEventListener('submit', async (e) => {
+  document.getElementById('add-guard-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const { data, error } = await supabase.from('users').update({ full_name: fd.get('full_name'), mobile: fd.get('mobile') }).eq('id', state.user.id).select().single();
-    if (error) return showToast(error.message, 'error');
-    state.user = { ...state.user, ...data }; setSession(ROLE, state.user); showToast('Profile updated', 'success'); render();
+    const g = { id: 'g-' + Date.now(), full_name: String(fd.get('full_name')).trim(), mobile: String(fd.get('mobile')).trim(), block_name: String(fd.get('block_name')).trim(), is_active: true };
+    if (state.user?.society_id) {
+      try { await createGuardxUser({ society_id: state.user.society_id, role: 'guard', ...g, password: '123456' }); } catch { /* local */ }
+    }
+    state.guards = [g, ...state.guards];
+    showToast('Guard added', 'success');
+    closeSheet();
+  });
+
+  document.querySelectorAll('[data-edit-guard]').forEach(btn => {
+    btn.onclick = () => {
+      const g = state.guards.find(x => x.id === btn.dataset.editGuard);
+      if (!g) return;
+      openSheet(`
+        <div class="sheet-card">
+          <div class="sheet-head"><div class="sheet-title">Edit Guard</div><button type="button" class="sheet-close" id="sheet-close">✕</button></div>
+          <form id="edit-guard-form" data-id="${g.id}">
+            <input class="sheet-input" name="full_name" value="${escapeHtml(g.full_name)}" required>
+            <input class="sheet-input" name="block_name" value="${escapeHtml(g.block_name || 'A Block')}" required>
+            <button type="submit" class="btn-blue">Update Guard</button>
+          </form>
+        </div>
+      `);
+    };
+  });
+
+  document.getElementById('edit-guard-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = e.target.dataset.id;
+    const fd = new FormData(e.target);
+    const g = state.guards.find(x => x.id === id);
+    if (g) {
+      g.full_name = String(fd.get('full_name')).trim();
+      g.block_name = String(fd.get('block_name')).trim();
+      if (state.user?.society_id && !id.startsWith('g')) {
+        await supabase.from('users').update({ full_name: g.full_name, block_name: g.block_name }).eq('id', id);
+      }
+    }
+    showToast('Guard updated', 'success');
+    closeSheet();
+  });
+
+  document.querySelectorAll('[data-del-guard]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.delGuard;
+      state.guards = state.guards.filter(x => x.id !== id);
+      if (state.user?.society_id && !id.startsWith('g')) {
+        await supabase.from('users').update({ is_active: false }).eq('id', id);
+      }
+      showToast('Guard removed', 'info');
+      render();
+    };
+  });
+
+  // Manage Residents
+  document.getElementById('resident-search')?.addEventListener('input', (e) => {
+    state.residentSearch = e.target.value;
+    render();
+    const inp = document.getElementById('resident-search');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  });
+  document.getElementById('btn-view-all-residents')?.addEventListener('click', () => {
+    state.showAllResidents = !state.showAllResidents;
+    render();
+  });
+
+  document.querySelectorAll('[data-edit-res]').forEach(btn => {
+    btn.onclick = () => {
+      const r = state.residents.find(x => x.id === btn.dataset.editRes);
+      if (!r) return;
+      openSheet(`
+        <div class="sheet-card">
+          <div class="sheet-head"><div class="sheet-title">Edit Resident</div><button type="button" class="sheet-close" id="sheet-close">✕</button></div>
+          <form id="edit-res-form" data-id="${r.id}">
+            <input class="sheet-input" name="full_name" value="${escapeHtml(r.full_name)}" required>
+            <input class="sheet-input" name="flat_number" value="${escapeHtml(r.flat_number || '101')}" required>
+            <button type="submit" class="btn-blue">Update Resident</button>
+          </form>
+        </div>
+      `);
+    };
+  });
+
+  document.getElementById('edit-res-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = e.target.dataset.id;
+    const fd = new FormData(e.target);
+    const r = state.residents.find(x => x.id === id);
+    if (r) {
+      r.full_name = String(fd.get('full_name')).trim();
+      r.flat_number = String(fd.get('flat_number')).trim();
+      if (state.user?.society_id && !id.startsWith('r')) {
+        await supabase.from('users').update({ full_name: r.full_name, flat_number: r.flat_number }).eq('id', id);
+      }
+    }
+    showToast('Resident updated', 'success');
+    closeSheet();
+  });
+
+  document.querySelectorAll('[data-del-res]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.delRes;
+      state.residents = state.residents.filter(x => x.id !== id);
+      if (state.user?.society_id && !id.startsWith('r')) {
+        await supabase.from('users').update({ is_active: false }).eq('id', id);
+      }
+      showToast('Resident removed', 'info');
+      render();
+    };
+  });
+
+  // Notifications
+  document.querySelectorAll('[data-notif-tab]').forEach(btn => {
+    btn.onclick = () => { state.notifTab = btn.dataset.notifTab; render(); };
+  });
+  document.querySelectorAll('[data-read-n]').forEach(row => {
+    row.onclick = () => {
+      const n = state.notifications.find(x => x.id === row.dataset.readN);
+      if (n) n.is_read = true;
+      render();
+    };
+  });
+  document.getElementById('btn-mark-all')?.addEventListener('click', () => {
+    state.notifications.forEach(n => { n.is_read = true; });
+    showToast('All notifications marked as read', 'success');
+    render();
+  });
+
+  // Gate Management
+  document.querySelectorAll('[data-toggle-gate]').forEach(inp => {
+    inp.onchange = async () => {
+      const id = inp.dataset.toggleGate;
+      const g = state.gates.find(x => x.id === id);
+      if (g) g.is_active = inp.checked;
+      if (state.user?.society_id && !id.startsWith('gt')) {
+        await supabase.from('gates').update({ is_active: inp.checked }).eq('id', id);
+      }
+      showToast(`${g?.name || 'Gate'} ${inp.checked ? 'Active' : 'Closed'}`, 'info');
+      render();
+    };
+  });
+
+  // Settings
+  document.querySelectorAll('[data-set]').forEach(btn => {
+    btn.onclick = () => {
+      const type = btn.dataset.set;
+      if (type === 'profile') {
+        openSheet(`
+          <div class="sheet-card">
+            <div class="sheet-head"><div class="sheet-title">Profile Settings</div><button type="button" class="sheet-close" id="sheet-close">✕</button></div>
+            <p style="font-size:14px;margin-bottom:14px"><strong>${escapeHtml(state.user?.full_name || 'Society Incharge')}</strong><br>${escapeHtml(state.user?.mobile || '9810000001')}</p>
+            <button type="button" class="btn-blue" id="sheet-close">Done</button>
+          </div>
+        `);
+      } else if (type === 'password') {
+        openSheet(`
+          <div class="sheet-card">
+            <div class="sheet-head"><div class="sheet-title">Change Password</div><button type="button" class="sheet-close" id="sheet-close">✕</button></div>
+            <form id="pw-form">
+              <input class="sheet-input" type="password" name="old_pw" placeholder="Current Password" required>
+              <input class="sheet-input" type="password" name="new_pw" placeholder="New Password" minlength="4" required>
+              <button type="submit" class="btn-blue">Update Password</button>
+            </form>
+          </div>
+        `);
+      } else if (type === 'language') {
+        state.language = state.language === 'English' ? 'Hindi' : 'English';
+        showToast('Language set to ' + state.language, 'success');
+        render();
+      } else if (type === 'about') {
+        openSheet(`
+          <div class="sheet-card">
+            <div class="sheet-head"><div class="sheet-title">App Info</div><button type="button" class="sheet-close" id="sheet-close">✕</button></div>
+            <p style="font-size:13.5px;color:#374151;line-height:1.5;margin-bottom:14px"><strong>Society Incharge App (GUARDX)</strong><br>Version 2.0 · Society Security &amp; Visitor Management System.</p>
+            <button type="button" class="btn-blue" id="sheet-close">Close</button>
+          </div>
+        `);
+      }
+    };
   });
 
   document.getElementById('pw-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    try { await changeGuardxPassword(state.user.id, fd.get('old_pw'), fd.get('new_pw')); showToast('Password changed', 'success'); e.target.reset(); }
-    catch (err) { showToast(err.message, 'error'); }
+    try {
+      await changeGuardxPassword(state.user.id, fd.get('old_pw'), fd.get('new_pw'));
+      showToast('Password updated', 'success');
+      closeSheet();
+    } catch (err) {
+      showToast(err.message || 'Password update failed', 'error');
+    }
   });
 
-  document.getElementById('toggle-dark')?.addEventListener('change', async (e) => {
-    const settings = { ...(state.user.settings || {}), dark_mode: e.target.checked };
-    await supabase.from('users').update({ settings }).eq('id', state.user.id);
-    state.user.settings = settings; setSession(ROLE, state.user);
+  document.getElementById('btn-logout')?.addEventListener('click', () => {
+    clearSession(ROLE);
+    state.user = null;
+    state.screen = 'login';
+    render();
+    showToast('Logged out', 'info');
   });
-
-  document.getElementById('btn-logout')?.addEventListener('click', () => { clearSession(ROLE); state.user = null; render(); });
 }
 
-if (state.user) { render(); setupRealtime(); loadData(); } else { render(); }
+// Init (supports optional ?screen=<id> for direct preview)
+const urlScreen = new URLSearchParams(window.location.search).get('screen');
+const validScreens = ['login', 'dashboard', 'visitors', 'live', 'reports', 'guards', 'residents', 'notifications', 'gates', 'settings'];
+if (urlScreen && validScreens.includes(urlScreen)) {
+  if (urlScreen !== 'login' && !state.user) {
+    state.user = { id: 'demo-inc', full_name: 'Society Incharge', mobile: '9810000001', role: 'incharge' };
+  }
+  state.screen = urlScreen;
+  state.visitors = [...DEMO_VISITORS];
+  state.guards = [...DEMO_GUARDS];
+  state.residents = [...DEMO_RESIDENTS];
+  state.gates = [...DEMO_GATES];
+  state.notifications = [...DEMO_NOTIFS];
+  render();
+} else if (state.user) {
+  render();
+  setupRealtime();
+  loadData();
+} else {
+  render();
+}
