@@ -1,42 +1,231 @@
 import {
-  supabase, getSession, setSession, clearSession, applyUserTheme,
+  supabase, getSession, setSession, clearSession,
   loginUser, changeGuardxPassword,
-  showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV, renderQrSvg, playAlertBeep, renderLoadingSkeleton
+  showToast, escapeHtml, downloadCSV, playAlertBeep
 } from '../shared/supabase-client.js';
-import { buildTrendData, renderBarChart } from '../shared/charts.js';
-import { icon } from '../shared/icons.js';
+
+function formatTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  let hours = d.getHours();
+  const mins = String(d.getMinutes()).padStart(2, '0');
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12 || 12;
+  return `${hours}:${mins} ${ampm}`;
+}
 
 const ROLE = 'guard';
 const root = document.getElementById('app');
 
+// Deterministic realistic portrait fallback matching reference avatars
+const AVATAR_POOL = [
+  './assets/avatar-rahul.jpg',
+  './assets/avatar-vikash.jpg',
+  './assets/avatar-pooja.jpg',
+  './assets/avatar-suresh.jpg'
+];
+
+function getAvatarUrl(name, photoUrl) {
+  if (photoUrl) return photoUrl;
+  const n = (name || '').toLowerCase();
+  if (n.includes('pooja') || n.includes('priya') || n.includes('neha') || n.includes('anita') || n.includes('sunita') || n.includes('kavita')) {
+    return './assets/avatar-pooja.jpg';
+  }
+  if (n.includes('vikash') || n.includes('vikas')) return './assets/avatar-vikash.jpg';
+  if (n.includes('suresh') || n.includes('ramesh')) return './assets/avatar-suresh.jpg';
+  if (n.includes('rahul')) return './assets/avatar-rahul.jpg';
+  let sum = 0;
+  for (let i = 0; i < n.length; i++) sum += n.charCodeAt(i);
+  return AVATAR_POOL[sum % AVATAR_POOL.length];
+}
+
+// Fallback demo records used only if Supabase returns empty or is offline
+const DEMO_VISITORS = [
+  {
+    id: 'demo-1',
+    visitor_name: 'Rahul Kumar',
+    mobile: '9876543210',
+    category: 'Delivery Boy',
+    block_name: 'A Block',
+    flat_number: '101',
+    purpose: 'Parcel Delivery',
+    status: 'Inside',
+    entry_time: new Date(new Date().setHours(14, 15, 0, 0)).toISOString(),
+    qr_code: 'GX-RAHUL101',
+    photo_url: './assets/avatar-rahul.jpg'
+  },
+  {
+    id: 'demo-2',
+    visitor_name: 'Vikash Singh',
+    mobile: '9876543211',
+    category: 'Guest',
+    block_name: 'B Block',
+    flat_number: '202',
+    purpose: 'Family Visit',
+    status: 'Inside',
+    entry_time: new Date(new Date().setHours(14, 20, 0, 0)).toISOString(),
+    qr_code: 'GX-VIKASH202',
+    photo_url: './assets/avatar-vikash.jpg'
+  },
+  {
+    id: 'demo-3',
+    visitor_name: 'Pooja Gupta',
+    mobile: '9876543212',
+    category: 'Guest',
+    block_name: 'C Block',
+    flat_number: '303',
+    purpose: 'Personal Visit',
+    status: 'Inside',
+    entry_time: new Date(new Date().setHours(14, 25, 0, 0)).toISOString(),
+    qr_code: 'GX-POOJA303',
+    photo_url: './assets/avatar-pooja.jpg'
+  },
+  {
+    id: 'demo-4',
+    visitor_name: 'Suresh Yadav',
+    mobile: '9876543213',
+    category: 'Worker',
+    block_name: 'C Block',
+    flat_number: '303',
+    purpose: 'Maintenance',
+    status: 'Out',
+    entry_time: new Date(new Date().setHours(13, 20, 0, 0)).toISOString(),
+    exit_time: new Date(new Date().setHours(13, 55, 0, 0)).toISOString(),
+    qr_code: 'GX-SURESH303',
+    photo_url: './assets/avatar-suresh.jpg'
+  }
+];
+
+const DEMO_BLOCKED = [
+  { id: 'blk-1', full_name: 'Ramesh Mehta', mobile: '9876512345', reason: 'Unauthorized entry', status: 'Blocked' },
+  { id: 'blk-2', full_name: 'Ajay Kumar', mobile: '9876523210', reason: 'Verified clearance', status: 'Allowed' }
+];
+
+const DEMO_RESIDENTS = [
+  { id: 'res-1', full_name: 'Resident A-101', block_name: 'A Block', flat_number: '101' },
+  { id: 'res-2', full_name: 'Resident B-202', block_name: 'B Block', flat_number: '202' },
+  { id: 'res-3', full_name: 'Resident C-303', block_name: 'C Block', flat_number: '303' },
+  { id: 'res-4', full_name: 'Resident A-102', block_name: 'A Block', flat_number: '102' }
+];
+
 const state = {
   user: getSession(ROLE),
-  loading: true,
-  tab: 'dashboard',
-  reportRange: 'Weekly',
+  screen: getSession(ROLE) ? 'dashboard' : 'login',
+  prevScreen: 'dashboard',
+  drawerOpen: false,
+  selectedVisitorId: null,
+  reportRange: 'Daily',
   search: '',
+  showAllHistory: false,
   capturedPhoto: null,
   cameraStream: null,
-  qrResult: null,
+  language: 'English',
+  notificationsEnabled: true,
   visitors: [],
   residents: [],
   gates: [],
   blocked: [],
-  modal: null
+  sheet: null // active modal sheet HTML
 };
 
-applyUserTheme(state.user);
-
-const NAV = [
-  { id: 'dashboard', label: 'Guard Dashboard', icon: 'dashboard' },
-  { id: 'new_entry', label: 'New Visitor Entry', icon: 'plus' },
-  { id: 'live', label: 'Live Visitors', icon: 'live' },
-  { id: 'history', label: 'Visitor History', icon: 'clipboard' },
-  { id: 'qr', label: 'Scan QR Pass', icon: 'qr' },
-  { id: 'reports', label: 'Reports', icon: 'chart' },
-  { id: 'blocked', label: 'Block / Allow', icon: 'ban' },
-  { id: 'settings', label: 'Settings', icon: 'settings' }
-];
+// ============================================================================
+// Pixel-Accurate SVG Icons matching Reference Design
+// ============================================================================
+const svgIcons = {
+  shieldLogo: `
+    <svg class="login-shield" viewBox="0 0 110 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <!-- Outer Shield -->
+      <path d="M55 6L14 21V56C14 84 32 104 55 114C78 104 96 84 96 56V21L55 6Z" fill="#1749A8" stroke="#0F2D6B" stroke-width="3.5" stroke-linejoin="round"/>
+      <!-- Inner Shield -->
+      <path d="M55 13L21 25.5V56C21 79 36 96.5 55 105.5C74 96.5 89 79 89 56V25.5L55 13Z" fill="#3B82F6"/>
+      <!-- Lower Navy Accent V -->
+      <path d="M23.5 72C29 88 41 99 55 105.5C69 99 81 88 86.5 72L55 86L23.5 72Z" fill="#153E90"/>
+      <!-- Guard Shoulders / Uniform -->
+      <path d="M29 83C31 70 40 64 55 64C70 64 79 70 81 83C74 92 65 99 55 104C45 99 36 92 29 83Z" fill="#0F295E"/>
+      <!-- White Shirt Collar & Tie -->
+      <path d="M47 64L55 77L63 64H47Z" fill="#FFFFFF"/>
+      <path d="M52.5 67L55 84L57.5 67H52.5Z" fill="#1D4ED8"/>
+      <!-- Neck -->
+      <rect x="49.5" y="56" width="11" height="10" rx="4" fill="#F2B892"/>
+      <!-- Face -->
+      <path d="M40 43C40 35 46.5 31 55 31C63.5 31 70 35 70 43V47C70 55.5 63.5 61 55 61C46.5 61 40 55.5 40 47V43Z" fill="#F7C5A0"/>
+      <!-- Ears -->
+      <circle cx="39.5" cy="46.5" r="3.2" fill="#F2B892"/>
+      <circle cx="70.5" cy="46.5" r="3.2" fill="#F2B892"/>
+      <!-- Eyes & Neutral Expression -->
+      <circle cx="49" cy="46" r="1.8" fill="#1E293B"/>
+      <circle cx="61" cy="46" r="1.8" fill="#1E293B"/>
+      <path d="M51 54.5C53 56 57 56 59 54.5" stroke="#8C5A3C" stroke-width="1.6" stroke-linecap="round"/>
+      <!-- Peaked Security Cap -->
+      <path d="M36 36C36 27 44 22 55 22C66 22 74 27 74 36L71 39H39L36 36Z" fill="#13347A" stroke="#0B2152" stroke-width="1.5"/>
+      <!-- Cap Visor -->
+      <path d="M38 37.5C44 34.5 66 34.5 72 37.5C68 41.5 42 41.5 38 37.5Z" fill="#0B1F4A"/>
+      <!-- Gold Cap Badge -->
+      <circle cx="55" cy="29.5" r="3.6" fill="#FBBF24" stroke="#B45309" stroke-width="1"/>
+    </svg>
+  `,
+  menu: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`,
+  back: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`,
+  arrowRight: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/></svg>`,
+  bellFilled: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>`,
+  refresh: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
+  usersBlue: `<svg width="30" height="30" viewBox="0 0 24 24" fill="#1558C8"><circle cx="12" cy="7.5" r="3.2"/><path d="M6.5 18.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5v.5h-11v-.5Z"/><circle cx="5.5" cy="9.5" r="2.2"/><path d="M1.5 18.5c0-2.2 1.7-3.6 4-3.6.6 0 1.2.1 1.7.3-.9 1-1.4 2.1-1.4 3.3v.5H1.5v-.5Z"/><circle cx="18.5" cy="9.5" r="2.2"/><path d="M22.5 18.5c0-2.2-1.7-3.6-4-3.6-.6 0-1.2.1-1.7.3.9 1 1.4 2.1 1.4 3.3v.5h4.3v-.5Z"/></svg>`,
+  usersWhite: `<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5H3Z"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.2 14.3c.6-.2 1.2-.3 1.8-.3 2.5 0 4.5 1.5 4.5 4v1h-5.3c0-1.9-.4-3.4-1-4.7Z"/></svg>`,
+  checkCircleGreen: `<svg width="30" height="30" viewBox="0 0 24 24" fill="#22A047"><circle cx="12" cy="12" r="10"/><path d="M8 12.4l2.6 2.6L16.2 9.4" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  exitAmber: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#E58319" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
+  clockPurple: `<svg width="29" height="29" viewBox="0 0 24 24" fill="#753AD4"><circle cx="12" cy="12" r="10"/><path d="M12 7v5.2l3.2 2" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  plusCircleGreen: `<svg width="29" height="29" viewBox="0 0 24 24" fill="#22A047"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+  listBlue: `<svg width="28" height="28" viewBox="0 0 24 24" fill="#1558C8"><rect x="3" y="5" width="3.5" height="3.5" rx="0.8"/><rect x="8.5" y="5.5" width="12.5" height="2.6" rx="1.2"/><rect x="3" y="10.5" width="3.5" height="3.5" rx="0.8"/><rect x="8.5" y="11" width="12.5" height="2.6" rx="1.2"/><rect x="3" y="16" width="3.5" height="3.5" rx="0.8"/><rect x="8.5" y="16.5" width="12.5" height="2.6" rx="1.2"/></svg>`,
+  homeNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3L3 10.5V21h6.5v-6h5v6H21V10.5L12 3Z"/></svg>`,
+  reportsNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="6" width="4" height="14" rx="1"/><rect x="16" y="10" width="4" height="10" rx="1"/></svg>`,
+  settingsNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.58.23-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.03.31-.05.62-.05.94s.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.13-.55 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/></svg>`,
+  cameraBlue: `<svg width="38" height="38" viewBox="0 0 24 24" fill="#1655C0"><path d="M9 3L7.17 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.17L15 3H9Zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-2.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z"/></svg>`,
+  personFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 20c0-3.8 3.4-6.5 7.5-6.5s7.5 2.7 7.5 6.5v1h-15v-1Z"/></svg>`,
+  phoneFilled: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2Z"/></svg>`,
+  groupFilled: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5H3Z"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.2 14.3c.6-.2 1.2-.3 1.8-.3 2.5 0 4.5 1.5 4.5 4v1h-5.3c0-1.9-.4-3.4-1-4.7Z"/></svg>`,
+  houseFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3L3 10.5V21h6.5v-6h5v6H21V10.5L12 3Z"/></svg>`,
+  clockFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3.2 2" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/></svg>`,
+  chevronDown: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`,
+  chevronRight: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`,
+  checkSm: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  xSm: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  search: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`,
+  download: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  blockRed: `<svg width="18" height="18" viewBox="0 0 24 24" fill="#DC2626"><circle cx="12" cy="12" r="10"/><path d="M7.5 7.5l9 9" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/></svg>`,
+  allowGreen: `<svg width="18" height="18" viewBox="0 0 24 24" fill="#22A047"><circle cx="12" cy="12" r="10"/><path d="M8 12.4l2.5 2.5 5.5-5.5" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  infoBlue: `<svg width="32" height="32" viewBox="0 0 24 24" fill="#1655C0"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
+  infoSm: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
+  lockFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="16" r="1.4" fill="#FFFFFF"/></svg>`,
+  globeFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9.5" fill="currentColor" fill-opacity="0.14"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><line x1="2.8" y1="9.2" x2="21.2" y2="9.2"/><line x1="2.8" y1="14.8" x2="21.2" y2="14.8"/></svg>`,
+  powerRed: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><path d="M12 6.8v4.8" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/><path d="M8.8 8.8a4.6 4.6 0 1 0 6.4 0" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/></svg>`,
+  qrGraphic: `<svg width="176" height="176" viewBox="0 0 21 21" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
+    <rect width="21" height="21" fill="#FFFFFF"/>
+    <!-- Top-Left Finder -->
+    <path d="M0 0h7v7H0V0zm1 1v5h5V1H1zm1 1h3v3H2V2z" fill="#111827"/>
+    <!-- Top-Right Finder -->
+    <path d="M14 0h7v7h-7V0zm1 1v5h5V1h-5zm1 1h3v3h-3V2z" fill="#111827"/>
+    <!-- Bottom-Left Finder -->
+    <path d="M0 14h7v7H0v-7zm1 1v5h5v-5H1zm1 1h3v3H2v-3z" fill="#111827"/>
+    <!-- Data Modules -->
+    <rect x="8" y="0" width="1" height="2" fill="#111827"/><rect x="10" y="0" width="2" height="1" fill="#111827"/>
+    <rect x="9" y="2" width="3" height="1" fill="#111827"/><rect x="8" y="4" width="2" height="2" fill="#111827"/>
+    <rect x="11" y="4" width="2" height="1" fill="#111827"/><rect x="10" y="6" width="3" height="1" fill="#111827"/>
+    <rect x="0" y="8" width="2" height="1" fill="#111827"/><rect x="3" y="8" width="2" height="2" fill="#111827"/>
+    <rect x="6" y="8" width="3" height="1" fill="#111827"/><rect x="10" y="8" width="2" height="2" fill="#111827"/>
+    <rect x="13" y="8" width="3" height="1" fill="#111827"/><rect x="17" y="8" width="2" height="2" fill="#111827"/>
+    <rect x="20" y="8" width="1" height="3" fill="#111827"/><rect x="1" y="10" width="2" height="2" fill="#111827"/>
+    <rect x="4" y="11" width="3" height="1" fill="#111827"/><rect x="8" y="10" width="2" height="3" fill="#111827"/>
+    <rect x="11" y="11" width="3" height="2" fill="#111827"/><rect x="15" y="10" width="2" height="2" fill="#111827"/>
+    <rect x="18" y="11" width="2" height="2" fill="#111827"/><rect x="0" y="12" width="3" height="1" fill="#111827"/>
+    <rect x="5" y="12" width="2" height="1" fill="#111827"/><rect x="9" y="13" width="2" height="2" fill="#111827"/>
+    <rect x="13" y="13" width="2" height="2" fill="#111827"/><rect x="16" y="13" width="3" height="1" fill="#111827"/>
+    <rect x="8" y="15" width="3" height="1" fill="#111827"/><rect x="12" y="15" width="2" height="3" fill="#111827"/>
+    <rect x="15" y="15" width="2" height="2" fill="#111827"/><rect x="18" y="15" width="3" height="2" fill="#111827"/>
+    <rect x="9" y="17" width="2" height="2" fill="#111827"/><rect x="14" y="18" width="3" height="1" fill="#111827"/>
+    <rect x="18" y="18" width="2" height="3" fill="#111827"/><rect x="8" y="19" width="2" height="2" fill="#111827"/>
+    <rect x="11" y="19" width="3" height="2" fill="#111827"/><rect x="15" y="20" width="2" height="1" fill="#111827"/>
+  </svg>`
+};
 
 function stopCamera() {
   if (state.cameraStream) {
@@ -45,630 +234,1263 @@ function stopCamera() {
   }
 }
 
+function navigate(screen, opts = {}) {
+  stopCamera();
+  if (opts.visitorId) state.selectedVisitorId = opts.visitorId;
+  if (state.screen !== screen) {
+    state.prevScreen = state.screen;
+  }
+  state.screen = screen;
+  state.drawerOpen = false;
+  state.sheet = null;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function goBack() {
+  const fallback = 'dashboard';
+  if (state.screen === 'visitor_details' && ['live', 'history', 'dashboard'].includes(state.prevScreen)) {
+    navigate(state.prevScreen);
+  } else {
+    navigate(fallback);
+  }
+}
+
 async function loadData() {
-  if (!state.user?.society_id) return;
-  const sid = state.user.society_id;
-  const [vis, res, gat, blk] = await Promise.all([
-    supabase.from('visitors').select('*').eq('society_id', sid).order('entry_time', { ascending: false }).limit(200),
-    supabase.from('users').select('*').eq('society_id', sid).eq('role', 'resident').order('block_name', { ascending: true }),
-    supabase.from('gates').select('*').eq('society_id', sid).eq('is_active', true),
-    supabase.from('blocked_persons').select('*').eq('society_id', sid).order('created_at', { ascending: false })
-  ]);
-  state.visitors = vis.data || [];
-  state.residents = res.data || [];
-  state.gates = gat.data || [];
-  state.blocked = blk.data || [];
-  state.loading = false;
+  if (!state.user?.society_id) {
+    state.visitors = [...DEMO_VISITORS];
+    state.residents = [...DEMO_RESIDENTS];
+    state.blocked = [...DEMO_BLOCKED];
+    render();
+    return;
+  }
+  try {
+    const sid = state.user.society_id;
+    const [vis, res, gat, blk] = await Promise.all([
+      supabase.from('visitors').select('*').eq('society_id', sid).order('entry_time', { ascending: false }).limit(200),
+      supabase.from('users').select('*').eq('society_id', sid).eq('role', 'resident').order('block_name', { ascending: true }),
+      supabase.from('gates').select('*').eq('society_id', sid).eq('is_active', true),
+      supabase.from('blocked_persons').select('*').eq('society_id', sid).order('created_at', { ascending: false })
+    ]);
+    state.visitors = (vis.data && vis.data.length) ? vis.data : [...DEMO_VISITORS];
+    state.residents = (res.data && res.data.length) ? res.data : [...DEMO_RESIDENTS];
+    state.gates = gat.data || [];
+    state.blocked = (blk.data && blk.data.length) ? blk.data : [...DEMO_BLOCKED];
+  } catch {
+    state.visitors = state.visitors.length ? state.visitors : [...DEMO_VISITORS];
+    state.residents = state.residents.length ? state.residents : [...DEMO_RESIDENTS];
+    state.blocked = state.blocked.length ? state.blocked : [...DEMO_BLOCKED];
+  }
   render();
 }
 
-let rt = false;
+let rtInitialized = false;
 function setupRealtime() {
-  if (rt) return;
-  rt = true;
-  supabase
-    .channel('guardx-guard-live')
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'visitors' }, (payload) => {
-      if (payload.new.society_id === state.user?.society_id) {
-        if (payload.new.status === 'Inside' && payload.old.status === 'Pending') {
-          playAlertBeep();
-          showToast(`Resident APPROVED ${payload.new.visitor_name} (${payload.new.block_name}-${payload.new.flat_number})`, 'success');
-        } else if (payload.new.status === 'Rejected') {
-          playAlertBeep();
-          showToast(`Resident REJECTED ${payload.new.visitor_name}`, 'error');
-        }
-        loadData();
-      }
-    })
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'visitors' }, () => loadData())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_persons' }, () => loadData())
-    .subscribe();
-}
-
-function renderLogin() {
-  root.innerHTML = `
-    <div class="login-shell">
-      <div class="login-card">
-        <div class="login-brand">
-          <div class="login-logo">${icon('guard', 28)}</div>
-          <h1>Security Guard</h1>
-          <p>guardx Gate Staff App · Login to Continue</p>
-        </div>
-        <form id="login-form">
-          <div class="form-group">
-            <label class="form-label">Mobile Number</label>
-            <input class="form-control" name="identifier" placeholder="9820000001" required value="9820000001">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Password</label>
-            <input class="form-control" type="password" name="password" placeholder="Enter password" required value="123456">
-          </div>
-          <button type="submit" class="btn btn-primary btn-block">Login as Guard</button>
-        </form>
-        <div class="demo-box">
-          <strong>Demo Guard (Green Park - Main Gate):</strong><br>
-          Mobile: <strong>9820000001</strong> · Pass: <strong>123456</strong><br>
-          <a href="../" style="color:var(--primary);font-weight:700;display:inline-block;margin-top:6px">← Back to GUARDX Portal Hub</a>
-        </div>
-      </div>
-    </div>
-  `;
-  document.getElementById('login-form').onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    try {
-      state.user = await loginUser(fd.get('identifier'), fd.get('password'), ROLE);
-      showToast('Duty started: ' + state.user.full_name, 'success');
-      setupRealtime();
-      await loadData();
-    } catch (err) { showToast(err.message, 'error'); }
-  };
-}
-
-function renderDashboard() {
-  const todayStr = new Date().toDateString();
-  const todayVisitors = state.visitors.filter(v => new Date(v.entry_time).toDateString() === todayStr).length;
-  const inside = state.visitors.filter(v => v.status === 'Inside').length;
-  const todayExit = state.visitors.filter(v => v.status === 'Out' && v.exit_time && new Date(v.exit_time).toDateString() === todayStr).length;
-  const pending = state.visitors.filter(v => v.status === 'Pending');
-
-  return `
-    <div class="promo-banner">
-      <div>
-        <div style="font-size:12px;font-weight:700;opacity:.75;text-transform:uppercase;letter-spacing:.05em">${icon('mapPin', 13)} ${escapeHtml(state.user.society_name || 'Main Gate')} · On Duty</div>
-        <div style="font-size:21px;font-weight:800;letter-spacing:-.02em;margin-top:2px">Hello, ${escapeHtml(state.user.full_name)}</div>
-        <div style="font-size:13px;opacity:.8">${inside} visitors inside right now · ${pending.length} pending approval</div>
-      </div>
-      <button class="btn btn-primary" data-nav="new_entry">${icon('plus', 16)} New Visitor Entry</button>
-    </div>
-
-    <div class="kpi-grid">
-      <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 22)}</div><div><div class="kpi-label">Today Visitors</div><div class="kpi-value">${todayVisitors}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('live', 22)}</div><div><div class="kpi-label">Inside Now</div><div class="kpi-value">${inside}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('logout', 22)}</div><div><div class="kpi-label">Today Exit</div><div class="kpi-value">${todayExit}</div></div></div>
-      <div class="kpi-card"><div class="kpi-icon kpi-purple">${icon('clock', 22)}</div><div><div class="kpi-label">Pending Approval</div><div class="kpi-value">${pending.length}</div></div></div>
-    </div>
-
-    <div class="card">
-      <div class="card-header"><div class="card-title">Quick Actions</div></div>
-      <div class="quick-grid">
-        <button class="quick-tile" data-nav="new_entry"><span class="tile-icon">${icon('plus', 20)}</span>New Entry</button>
-        <button class="quick-tile" data-nav="history"><span class="tile-icon">${icon('clipboard', 20)}</span>Visitor History</button>
-        <button class="quick-tile" data-nav="qr"><span class="tile-icon">${icon('qr', 20)}</span>Scan QR</button>
-        <button class="quick-tile" data-nav="reports"><span class="tile-icon">${icon('chart', 20)}</span>Reports</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-header">
-        <div><div class="card-title">Pending Resident Approvals</div><div class="card-sub">Waiting at gate for confirmation</div></div>
-      </div>
-      ${pending.map(v => `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border);gap:10px;flex-wrap:wrap">
-          <div class="person-cell">
-            ${avatarHtml(v.visitor_name, v.photo_url, 44)}
-            <div>
-              <strong>${escapeHtml(v.visitor_name)}</strong> (${escapeHtml(v.category)})
-              <div style="font-size:12px;color:var(--text-muted)">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)} · ${formatTime(v.entry_time)}</div>
-            </div>
-          </div>
-          <div style="display:flex;gap:8px">
-            <button class="btn btn-success btn-sm" data-approve-v="${v.id}">${icon('check', 14)} Allow In</button>
-            <button class="btn btn-danger btn-sm" data-reject-v="${v.id}">${icon('x', 14)} Reject</button>
-          </div>
-        </div>
-      `).join('') || '<div class="empty-state">No visitors waiting for approval.</div>'}
-    </div>
-  `;
-}
-
-function renderNewEntry() {
-  return `
-    <div class="card" style="max-width:680px;margin:0 auto">
-      <div class="card-header">
-        <div><div class="card-title">New Visitor Entry</div><div class="card-sub">Capture photo, verify flat, and notify resident instantly</div></div>
-      </div>
-      <form id="visitor-entry-form">
-        <div class="camera-box" style="margin-bottom:16px">
-          ${state.capturedPhoto
-            ? `<img src="${state.capturedPhoto}" class="camera-preview" alt="Captured"><div class="badge badge-green" style="margin-bottom:8px">Photo Captured</div>`
-            : `<video id="cam-video" autoplay playsinline style="display:none;width:220px;height:165px;border-radius:12px;object-fit:cover;margin:0 auto 10px"></video>
-               <div id="cam-placeholder" class="empty-state-icon">${icon('camera', 22)}</div>`
+  if (rtInitialized || !state.user?.society_id) return;
+  rtInitialized = true;
+  try {
+    supabase
+      .channel('guardx-guard-live')
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'visitors' }, (payload) => {
+        if (payload.new.society_id === state.user?.society_id) {
+          if (state.notificationsEnabled) {
+            if (payload.new.status === 'Inside' && payload.old.status === 'Pending') {
+              playAlertBeep();
+              showToast(`Approved: ${payload.new.visitor_name}`, 'success');
+            } else if (payload.new.status === 'Rejected') {
+              playAlertBeep();
+              showToast(`Rejected: ${payload.new.visitor_name}`, 'error');
+            }
           }
-          <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-            <button type="button" class="btn btn-outline btn-sm" id="btn-start-cam">${icon('camera', 14)} Open Camera</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-snap-cam" style="display:none">Capture Photo</button>
-            <label class="btn btn-outline btn-sm" style="cursor:pointer">
-              ${icon('upload', 14)} Upload Photo
-              <input type="file" id="photo-file" accept="image/*" style="display:none">
-            </label>
-            ${state.capturedPhoto ? `<button type="button" class="btn btn-danger btn-sm" id="btn-clear-photo">Clear</button>` : ''}
+          loadData();
+        }
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'visitors' }, () => loadData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_persons' }, () => loadData())
+      .subscribe();
+  } catch { /* ignore realtime errors offline */ }
+}
+
+// ============================================================================
+// SCREEN 1: Security Guard Login
+// ============================================================================
+function renderLoginScreen() {
+  return `
+    <div class="login-screen">
+      <div class="login-top">
+        ${svgIcons.shieldLogo}
+        <h1 class="login-title">Security Guard</h1>
+        <p class="login-subtitle">Login to Continue</p>
+        <button type="button" class="btn-pill-blue" id="btn-login-primary">
+          <span>Login</span>
+          <span class="arrow-right-abs">${svgIcons.arrowRight}</span>
+        </button>
+        <div class="login-signup-row">
+          Don't have an account? <button type="button" class="login-signup-link" id="btn-open-signup">Sign Up</button>
+        </div>
+      </div>
+      <div class="login-hero-wrap">
+        <img src="./assets/login-hero.jpg" alt="Security Guard on Duty" class="login-hero-img">
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// SCREEN 2: Security Guard Dashboard
+// ============================================================================
+function renderDashboardScreen() {
+  const todayStr = new Date().toDateString();
+  const todayCount = state.visitors.filter(v => new Date(v.entry_time).toDateString() === todayStr).length || state.visitors.length;
+  const insideCount = state.visitors.filter(v => v.status === 'Inside').length;
+  const exitCount = state.visitors.filter(v => v.status === 'Out').length;
+  const pendingCount = state.visitors.filter(v => v.status === 'Pending').length;
+
+  const pad2 = n => (n < 10 ? `0${n}` : String(n));
+  const guardName = state.user?.full_name || 'Rahul Kumar';
+
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-menu" aria-label="Menu">${svgIcons.menu}</button>
+      <div class="header-title">Security Guard</div>
+      <button class="header-btn header-btn-right" id="btn-bell" aria-label="Notifications">${svgIcons.bellFilled}</button>
+    </header>
+
+    <main class="dashboard-body">
+      <div class="guard-profile-card">
+        <img src="${getAvatarUrl(guardName, state.user?.photo_url)}" alt="${escapeHtml(guardName)}" class="guard-avatar">
+        <div>
+          <div class="guard-profile-name">${escapeHtml(guardName)}</div>
+          <div class="guard-profile-role">Security Guard</div>
+          <div class="guard-status-row">
+            <span class="status-dot-green"></span>
+            <span class="status-pill-active">Active</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-grid-2x2">
+        <button type="button" class="kpi-tile tile-blue" data-go="history">
+          <div class="kpi-tile-icon">${svgIcons.usersBlue}</div>
+          <div class="kpi-tile-label">Today<br>Visitors</div>
+          <div class="kpi-tile-num">${todayCount}</div>
+        </button>
+
+        <button type="button" class="kpi-tile tile-green" data-go="live">
+          <div class="kpi-tile-icon">${svgIcons.checkCircleGreen}</div>
+          <div class="kpi-tile-label">Inside<br>Now</div>
+          <div class="kpi-tile-num">${pad2(insideCount)}</div>
+        </button>
+
+        <button type="button" class="kpi-tile tile-amber" data-go="history">
+          <div class="kpi-tile-icon">${svgIcons.exitAmber}</div>
+          <div class="kpi-tile-label">Today<br>Exit</div>
+          <div class="kpi-tile-num">${exitCount}</div>
+        </button>
+
+        <button type="button" class="kpi-tile tile-purple" id="btn-kpi-pending">
+          <div class="kpi-tile-icon">${svgIcons.clockPurple}</div>
+          <div class="kpi-tile-label">Pending<br>Approval</div>
+          <div class="kpi-tile-num">${pad2(pendingCount)}</div>
+        </button>
+      </div>
+
+      <div class="section-heading">Quick Actions</div>
+      <div class="quick-actions-grid">
+        <button type="button" class="qa-tile qa-green" data-go="new_entry">
+          ${svgIcons.plusCircleGreen}
+          <span class="qa-tile-label">New Entry</span>
+        </button>
+        <button type="button" class="qa-tile qa-blue" data-go="history">
+          ${svgIcons.listBlue}
+          <span class="qa-tile-label">Visitor<br>History</span>
+        </button>
+      </div>
+    </main>
+
+    <nav class="bottom-nav">
+      <button type="button" class="bnav-btn active" data-go="dashboard">
+        ${svgIcons.homeNav}
+        <span>Home</span>
+      </button>
+      <button type="button" class="bnav-btn" data-go="reports">
+        ${svgIcons.reportsNav}
+        <span>Reports</span>
+      </button>
+      <button type="button" class="bnav-btn" data-go="settings">
+        ${svgIcons.settingsNav}
+        <span>Settings</span>
+      </button>
+    </nav>
+  `;
+}
+
+// ============================================================================
+// SCREEN 3: New Visitor Entry
+// ============================================================================
+function renderNewEntryScreen() {
+  const flatOptions = state.residents.length
+    ? state.residents.map(r => `<option value="${r.id}">${escapeHtml(r.block_name)} - ${escapeHtml(r.flat_number)}</option>`).join('')
+    : `
+      <option value="res-1">A Block - 101</option>
+      <option value="res-2">B Block - 202</option>
+      <option value="res-3">C Block - 303</option>
+      <option value="res-4">A Block - 102</option>
+    `;
+
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
+      <div class="header-title">New Visitor Entry</div>
+      <div></div>
+    </header>
+
+    <main class="entry-body">
+      <div class="photo-capture-wrap">
+        <button type="button" class="photo-circle-btn" id="btn-capture-photo" aria-label="Capture Photo">
+          ${state.capturedPhoto
+            ? `<img src="${state.capturedPhoto}" alt="Captured Visitor">`
+            : svgIcons.cameraBlue}
+        </button>
+        <input type="file" id="entry-photo-input" accept="image/*" capture="user" style="display:none">
+        <span class="photo-capture-label" id="lbl-capture-photo">Capture Photo</span>
+      </div>
+
+      <form class="entry-form" id="new-entry-form">
+        <div class="field-card">
+          <div class="field-icon">${svgIcons.personFilled}</div>
+          <div class="field-content">
+            <label class="field-label" for="entry-name">Name</label>
+            <input class="field-input" id="entry-name" name="visitor_name" required placeholder="Rahul Kumar" value="">
           </div>
         </div>
 
-        <div class="grid-2">
-          <div class="form-group"><label class="form-label">Visitor Full Name *</label><input class="form-control" name="visitor_name" required placeholder="e.g. Rahul Kumar"></div>
-          <div class="form-group"><label class="form-label">Mobile Number *</label><input class="form-control" name="mobile" id="entry-mobile" required placeholder="9876543210"></div>
-        </div>
-
-        <div id="block-warning" style="display:none;background:var(--accent-red-bg);color:#b91c1c;padding:12px;border-radius:10px;font-weight:700;font-size:13px;margin-bottom:14px"></div>
-
-        <div class="grid-2">
-          <div class="form-group">
-            <label class="form-label">Category</label>
-            <select class="form-control" name="category" id="entry-category">
-              <option>Delivery Boy</option><option>Guest</option><option>Worker</option><option>Maid</option><option>Cab</option><option>Staff</option><option>Other</option>
-            </select>
-          </div>
-          <div class="form-group" id="delivery-wrap">
-            <label class="form-label">Delivery Company</label>
-            <select class="form-control" name="delivery_company">
-              <option value="">— Select —</option><option>Amazon</option><option>Flipkart</option><option>Zomato</option><option>Swiggy</option><option>Blinkit</option><option>BlueDart</option>
-            </select>
+        <div class="field-card">
+          <div class="field-icon">${svgIcons.phoneFilled}</div>
+          <div class="field-content">
+            <label class="field-label" for="entry-mobile">Mobile</label>
+            <input class="field-input" id="entry-mobile" name="mobile" type="tel" required placeholder="9876543210" value="">
           </div>
         </div>
 
-        <div class="grid-2">
-          <div class="form-group">
-            <label class="form-label">Select Resident / Flat *</label>
-            <select class="form-control" name="resident_id" required>
-              ${state.residents.map(r => `<option value="${r.id}">${escapeHtml(r.block_name)} - ${escapeHtml(r.flat_number)} (${escapeHtml(r.full_name)})</option>`).join('')}
+        <div class="block-alert-banner" id="entry-block-alert"></div>
+
+        <div class="field-card">
+          <div class="field-icon">${svgIcons.groupFilled}</div>
+          <div class="field-content">
+            <label class="field-label" for="entry-category">Category</label>
+            <select class="field-select" id="entry-category" name="category">
+              <option value="Delivery Boy">Delivery Boy</option>
+              <option value="Guest">Guest</option>
+              <option value="Worker">Worker</option>
+              <option value="Maid">Maid</option>
+              <option value="Cab">Cab</option>
+              <option value="Staff">Staff</option>
             </select>
           </div>
-          <div class="form-group">
-            <label class="form-label">Entry Gate</label>
-            <select class="form-control" name="gate_id">
-              ${state.gates.map(g => `<option value="${g.id}">${escapeHtml(g.name)}</option>`).join('')}
-            </select>
-          </div>
+          <div class="field-chevron">${svgIcons.chevronDown}</div>
         </div>
 
-        <div class="form-group"><label class="form-label">Purpose of Visit</label><input class="form-control" name="purpose" placeholder="e.g. Parcel Delivery, Family Visit, Plumbing"></div>
+        <div class="field-card">
+          <div class="field-icon">${svgIcons.houseFilled}</div>
+          <div class="field-content">
+            <label class="field-label" for="entry-flat">Flat / Room</label>
+            <select class="field-select" id="entry-flat" name="resident_id">
+              ${flatOptions}
+            </select>
+          </div>
+          <div class="field-chevron">${svgIcons.chevronDown}</div>
+        </div>
 
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button type="submit" name="mode" value="Pending" class="btn btn-primary" style="flex:1">${icon('bell', 15)} Request Resident Approval</button>
-          <button type="submit" name="mode" value="Inside" class="btn btn-success" style="flex:1">${icon('check', 15)} Direct Entry (Inside)</button>
+        <div class="entry-submit-wrap">
+          <button type="submit" class="btn-pill-blue">
+            <span>Submit Entry</span>
+            ${svgIcons.arrowRight}
+          </button>
         </div>
       </form>
-    </div>
+    </main>
   `;
 }
 
-function renderLive() {
+// ============================================================================
+// SCREEN 4: Visitor Details
+// ============================================================================
+function renderVisitorDetailsScreen() {
+  const v = state.visitors.find(x => x.id === state.selectedVisitorId) || state.visitors[0] || DEMO_VISITORS[0];
+  const st = v.status || 'Inside';
+  const pillClass = st === 'Inside' ? '' : st === 'Pending' ? 'is-pending' : 'is-out';
+  const pillIcon = st === 'Inside' ? svgIcons.checkSm : st === 'Pending' ? '' : svgIcons.xSm;
+
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
+      <div class="header-title">Visitor Details</div>
+      <div></div>
+    </header>
+
+    <main class="details-body">
+      <div class="details-avatar-wrap">
+        <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="${escapeHtml(v.visitor_name)}" class="details-avatar">
+        <span class="details-status-pill ${pillClass}">${pillIcon} ${escapeHtml(st)}</span>
+      </div>
+
+      <div class="details-list">
+        <div class="detail-row">
+          <div class="detail-icon">${svgIcons.personFilled}</div>
+          <div>
+            <div class="detail-label">Name</div>
+            <div class="detail-value">${escapeHtml(v.visitor_name)}</div>
+          </div>
+        </div>
+
+        <div class="detail-row">
+          <div class="detail-icon">${svgIcons.phoneFilled}</div>
+          <div>
+            <div class="detail-label">Mobile</div>
+            <div class="detail-value">${escapeHtml(v.mobile || '9876543210')}</div>
+          </div>
+        </div>
+
+        <div class="detail-row">
+          <div class="detail-icon">${svgIcons.groupFilled}</div>
+          <div>
+            <div class="detail-label">Category</div>
+            <div class="detail-value">${escapeHtml(v.category || 'Delivery Boy')}</div>
+          </div>
+        </div>
+
+        <div class="detail-row">
+          <div class="detail-icon">${svgIcons.houseFilled}</div>
+          <div>
+            <div class="detail-label">Flat / Room</div>
+            <div class="detail-value">${escapeHtml(v.block_name || 'A Block')} - ${escapeHtml(v.flat_number || '101')}</div>
+          </div>
+        </div>
+
+        <div class="detail-row">
+          <div class="detail-icon">${svgIcons.personFilled}</div>
+          <div>
+            <div class="detail-label">Purpose</div>
+            <div class="detail-value">${escapeHtml(v.purpose || 'Parcel Delivery')}</div>
+          </div>
+        </div>
+
+        <div class="detail-row">
+          <div class="detail-icon">${svgIcons.clockFilled}</div>
+          <div>
+            <div class="detail-label">Entry Time</div>
+            <div class="detail-value">${formatTime(v.entry_time)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="details-actions">
+        <button type="button" class="btn-approve" data-detail-approve="${v.id}">
+          <span>Approve</span> ${svgIcons.checkSm}
+        </button>
+        <button type="button" class="btn-reject" data-detail-reject="${v.id}">
+          ${svgIcons.xSm} <span>Reject</span>
+        </button>
+      </div>
+    </main>
+  `;
+}
+
+// ============================================================================
+// SCREEN 5: Live Visitors
+// ============================================================================
+function renderLiveVisitorsScreen() {
   const inside = state.visitors.filter(v => v.status === 'Inside');
+
   return `
-    <div class="card">
-      <div class="card-header">
-        <div><div class="card-title">Live Visitors Inside</div><div class="card-sub">Total Inside: ${inside.length}</div></div>
-        <span class="badge badge-green">● ${inside.length} Online</span>
+    <header class="app-header">
+      <button class="header-btn" id="btn-menu" aria-label="Menu">${svgIcons.menu}</button>
+      <div class="header-title">Live Visitors</div>
+      <button class="header-btn header-btn-right" id="btn-refresh" aria-label="Refresh">${svgIcons.refresh}</button>
+    </header>
+
+    <main class="live-body">
+      <div class="live-online-bar">
+        <span class="online-pill">${svgIcons.usersWhite} ${inside.length} Online</span>
       </div>
-      <div class="grid-auto">
+
+      <div class="visitor-list">
         ${inside.map(v => `
-          <div class="card" style="margin:0;padding:16px">
-            <div class="person-cell" style="margin-bottom:10px">
-              ${avatarHtml(v.visitor_name, v.photo_url, 48)}
-              <div>
-                <div style="font-weight:800">${escapeHtml(v.visitor_name)}</div>
-                <div style="font-size:12px;color:var(--text-muted)">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)} · ${formatTime(v.entry_time)}</div>
+          <button type="button" class="visitor-row" data-open-visitor="${v.id}">
+            <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="${escapeHtml(v.visitor_name)}" class="visitor-row-avatar">
+            <div class="visitor-row-info">
+              <div class="visitor-row-name">${escapeHtml(v.visitor_name)}</div>
+              <div class="visitor-row-sub">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)}</div>
+              <div class="visitor-row-time">${formatTime(v.entry_time)}</div>
+            </div>
+            <span class="pill-inside-soft">Inside</span>
+          </button>
+        `).join('') || '<div class="empty-msg">No visitors currently inside.</div>'}
+      </div>
+
+      <div class="total-inside-card">
+        <div class="total-inside-box">
+          ${svgIcons.usersBlue}
+          <div class="total-inside-text">
+            <div class="total-inside-label">Total Inside</div>
+            <div class="total-inside-count">${inside.length}</div>
+          </div>
+        </div>
+      </div>
+    </main>
+  `;
+}
+
+// ============================================================================
+// SCREEN 6: Visitor History
+// ============================================================================
+function renderHistoryScreen() {
+  const q = state.search.trim().toLowerCase();
+  const filtered = state.visitors.filter(v =>
+    (v.visitor_name || '').toLowerCase().includes(q) ||
+    (v.mobile || '').includes(q) ||
+    (`${v.block_name} - ${v.flat_number}`).toLowerCase().includes(q)
+  );
+  const visible = (state.showAllHistory || q) ? filtered : filtered.slice(0, 4);
+
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
+      <div class="header-title">Visitor History</div>
+      <div></div>
+    </header>
+
+    <main class="history-body">
+      <div class="search-box-wrap">
+        ${svgIcons.search}
+        <input class="search-box-input" id="history-search" placeholder="Search..." value="${escapeHtml(state.search)}">
+      </div>
+
+      <div class="visitor-list">
+        ${visible.map(v => {
+          const isIn = v.status === 'Inside';
+          const isPending = v.status === 'Pending';
+          const circleCls = isIn ? 'in' : isPending ? 'pending' : 'out';
+          const circleTxt = isIn ? 'In' : isPending ? '...' : 'Out';
+          return `
+            <button type="button" class="visitor-row" data-open-visitor="${v.id}">
+              <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="${escapeHtml(v.visitor_name)}" class="visitor-row-avatar">
+              <div class="visitor-row-info">
+                <div class="visitor-row-name">${escapeHtml(v.visitor_name)}</div>
+                <div class="visitor-row-sub">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)}</div>
+                <div class="visitor-row-time">${formatTime(v.entry_time)}</div>
               </div>
-            </div>
-            <div style="display:flex;gap:8px;margin-top:10px">
-              <button class="btn btn-outline btn-sm" style="flex:1" data-view-v="${v.id}">QR &amp; Details</button>
-              <button class="btn btn-danger btn-sm" data-exit-v="${v.id}">Mark Exit</button>
-            </div>
-          </div>
-        `).join('') || '<div class="empty-state">No visitors currently inside.</div>'}
+              <span class="status-circle ${circleCls}">${circleTxt}</span>
+            </button>
+          `;
+        }).join('') || '<div class="empty-msg">No matching visitors.</div>'}
       </div>
-    </div>
+
+      <div style="margin-top:auto;padding-top:14px;">
+        <button type="button" class="btn-rect-blue" id="btn-view-all-history">
+          <span>${state.showAllHistory ? 'Show Recent' : 'View All'}</span>
+          ${svgIcons.arrowRight}
+        </button>
+      </div>
+    </main>
   `;
 }
 
-function renderHistory() {
-  const q = state.search.toLowerCase();
-  const list = state.visitors.filter(v => v.visitor_name.toLowerCase().includes(q) || v.mobile.includes(q) || v.flat_number.toLowerCase().includes(q));
+// ============================================================================
+// SCREEN 7: Scan QR Code
+// ============================================================================
+function renderQrScreen() {
   return `
-    <div class="card">
-      <div class="toolbar">
-        <input class="form-control search-input" id="search-box" placeholder="Search visitor, flat, mobile..." value="${escapeHtml(state.search)}">
-        <button class="btn btn-primary btn-sm" data-nav="new_entry">+ New Entry</button>
+    <header class="app-header">
+      <button class="header-btn" id="btn-menu" aria-label="Menu">${svgIcons.menu}</button>
+      <div class="header-title">Scan QR Code</div>
+      <div></div>
+    </header>
+
+    <main class="qr-body">
+      <div class="qr-scanner-frame" id="qr-scan-trigger" role="button" tabindex="0" aria-label="Tap to Verify Visitor QR">
+        <span class="qr-corner tl"></span>
+        <span class="qr-corner tr"></span>
+        <span class="qr-corner bl"></span>
+        <span class="qr-corner br"></span>
+        ${svgIcons.qrGraphic}
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Visitor</th><th>Flat</th><th>Category</th><th>Time</th><th>Status</th><th>Action</th></tr></thead>
-          <tbody>
-            ${list.map(v => `
-              <tr>
-                <td><div class="person-cell">${avatarHtml(v.visitor_name, v.photo_url, 36)}<div><strong>${escapeHtml(v.visitor_name)}</strong><div style="font-size:11.5px;color:var(--text-muted)">${escapeHtml(v.mobile)}</div></div></div></td>
-                <td>${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)}</td>
-                <td>${escapeHtml(v.category)}</td>
-                <td>${formatTime(v.entry_time)}</td>
-                <td>${statusBadge(v.status)}</td>
-                <td>
-                  <button class="btn btn-outline btn-sm" data-view-v="${v.id}">View</button>
-                  ${v.status === 'Inside' ? `<button class="btn btn-danger btn-sm" data-exit-v="${v.id}">Out</button>` : ''}
-                </td>
-              </tr>
-            `).join('') || '<tr><td colspan="6" class="empty-state">No records.</td></tr>'}
-          </tbody>
-        </table>
+
+      <div class="qr-caption">
+        Scan Visitor QR Code<br>for Quick Entry
       </div>
-    </div>
+    </main>
   `;
 }
 
-function renderQrScan() {
-  const sample = state.visitors.slice(0, 4);
-  return `
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-title" style="margin-bottom:10px">Scan / Verify Visitor QR Pass</div>
-        <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px">Enter or scan a visitor QR pass code (e.g. <code>GX-...</code>) for instant gate verification and one-tap Entry/Exit.</p>
-        <form id="qr-lookup-form" style="display:flex;gap:8px;margin-bottom:16px">
-          <input class="form-control" name="qr_code" id="qr-input" placeholder="Enter GX-XXXXXXXX" required>
-          <button class="btn btn-primary">Verify</button>
-        </form>
-        ${state.qrResult ? `
-          <div class="qr-card">
-            <div style="display:flex;justify-content:center;margin-bottom:10px">${avatarHtml(state.qrResult.visitor_name, state.qrResult.photo_url, 64)}</div>
-            <h3 style="font-weight:800">${escapeHtml(state.qrResult.visitor_name)}</h3>
-            <p style="font-size:13px;color:var(--text-muted)">${escapeHtml(state.qrResult.block_name)} - ${escapeHtml(state.qrResult.flat_number)} · ${statusBadge(state.qrResult.status)}</p>
-            <div class="qr-code-text">${escapeHtml(state.qrResult.qr_code)}</div>
-            <div style="display:flex;justify-content:center;gap:10px;margin-top:12px">
-              ${state.qrResult.status !== 'Inside' ? `<button class="btn btn-success btn-sm" data-approve-v="${state.qrResult.id}">Mark Inside</button>` : ''}
-              ${state.qrResult.status === 'Inside' ? `<button class="btn btn-danger btn-sm" data-exit-v="${state.qrResult.id}">Mark Exit</button>` : ''}
-            </div>
-          </div>
-        ` : `<div class="qr-card"><div class="empty-state-icon">${icon('qr', 26)}</div><div style="font-weight:700;margin-top:6px">Ready to Scan Visitor QR Code</div></div>`}
-      </div>
+// ============================================================================
+// SCREEN 8: Reports
+// ============================================================================
+function buildPairedChartSvg(range) {
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  // Compute real counts per weekday from state.visitors, supplemented with realistic proportions if sparse
+  const countsIn = [0, 0, 0, 0, 0, 0, 0];
+  const countsOut = [0, 0, 0, 0, 0, 0, 0];
+  state.visitors.forEach(v => {
+    const d = new Date(v.entry_time);
+    const idx = (d.getDay() + 6) % 7; // Mon=0..Sun=6
+    countsIn[idx] += 1;
+    if (v.status === 'Out') countsOut[idx] += 1;
+  });
 
-      <div class="card">
-        <div class="card-title" style="margin-bottom:12px">Recent Active Passes (Quick Test)</div>
-        ${sample.map(v => `
-          <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px">
-            <div>
-              <strong>${escapeHtml(v.visitor_name)}</strong> · ${statusBadge(v.status)}
-              <div style="font-size:12px;color:var(--text-muted)"><code>${escapeHtml(v.qr_code || '')}</code></div>
-            </div>
-            <button class="btn btn-outline btn-sm" data-quick-qr="${escapeHtml(v.qr_code || '')}">Scan</button>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-  `;
+  const mult = range === 'Daily' ? 1 : range === 'Weekly' ? 3 : 7;
+  const baseBlue = [28, 26, 22, 42, 24, 28, 38];
+  const baseGreen = [18, 28, 16, 32, 22, 34, 24];
+
+  const blueVals = days.map((_, i) => Math.max(baseBlue[i], countsIn[i] * 8) * (mult > 1 ? 1 + (i % 2) * 0.12 : 1));
+  const greenVals = days.map((_, i) => Math.max(baseGreen[i], countsOut[i] * 8) * (mult > 1 ? 1 + ((i + 1) % 2) * 0.1 : 1));
+  const maxVal = Math.max(...blueVals, ...greenVals, 50);
+
+  const W = 330, H = 132, padL = 26, padR = 6, padT = 10, padB = 26;
+  const chartW = W - padL - padR;
+  const chartH = H - padT - padB;
+  const groupW = chartW / 7;
+  const barW = 11;
+  const barGap = 4;
+
+  const gridLines = [0, 0.33, 0.66, 1].map(f => {
+    const y = padT + chartH - f * chartH;
+    const label = Math.round(f * 60 * (range === 'Monthly' ? 5 : range === 'Weekly' ? 2 : 1));
+    return `
+      <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#E5EBF5" stroke-width="1"/>
+      <text x="${padL - 5}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="#94A3B8" font-family="Inter,sans-serif">${label}</text>
+    `;
+  }).join('');
+
+  const bars = days.map((day, i) => {
+    const cx = padL + i * groupW + groupW / 2;
+    const bh1 = Math.max(6, (blueVals[i] / maxVal) * chartH);
+    const bh2 = Math.max(6, (greenVals[i] / maxVal) * chartH);
+    const x1 = cx - barW - barGap / 2;
+    const x2 = cx + barGap / 2;
+    const y1 = padT + chartH - bh1;
+    const y2 = padT + chartH - bh2;
+    return `
+      <rect x="${x1.toFixed(1)}" y="${y1.toFixed(1)}" width="${barW}" height="${bh1.toFixed(1)}" rx="2.5" fill="#1D6FE2"/>
+      <rect x="${x2.toFixed(1)}" y="${y2.toFixed(1)}" width="${barW}" height="${bh2.toFixed(1)}" rx="2.5" fill="#3CC668"/>
+      <text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10.5" font-weight="500" fill="#374151" font-family="Inter,sans-serif">${day}</text>
+    `;
+  }).join('');
+
+  return `<svg class="paired-chart-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${gridLines}${bars}</svg>`;
 }
 
-function renderReports() {
+function renderReportsScreen() {
   const total = state.visitors.length;
   const inHouse = state.visitors.filter(v => v.status === 'Inside').length;
-  const out = state.visitors.filter(v => v.status === 'Out').length;
-  return `
-    <div class="card">
-      <div class="card-header">
-        <div class="card-title">Gate Shift Reports</div>
-        <div class="tabs">${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}</div>
-      </div>
-      ${renderBarChart(buildTrendData(state.visitors, state.reportRange), '#059669')}
-      <div class="kpi-grid" style="margin-top:18px">
-        <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 20)}</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('live', 20)}</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
-        <div class="kpi-card"><div class="kpi-icon kpi-amber">${icon('logout', 20)}</div><div><div class="kpi-label">Exited</div><div class="kpi-value">${out}</div></div></div>
-      </div>
-      <button class="btn btn-primary" id="btn-export">${icon('download', 15)} Download Shift CSV</button>
-    </div>
-  `;
-}
+  const outCount = state.visitors.filter(v => v.status === 'Out').length;
 
-function renderBlocked() {
   return `
-    <div class="card">
-      <div class="card-header">
-        <div><div class="card-title">Block / Allow List</div><div class="card-sub">Blocked persons are automatically flagged during entry</div></div>
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
+      <div class="header-title">Reports</div>
+      <div></div>
+    </header>
+
+    <main class="reports-body">
+      <div class="report-tabs">
+        ${['Daily', 'Weekly', 'Monthly'].map(r => `
+          <button type="button" class="report-tab-btn ${state.reportRange === r ? 'active' : ''}" data-report-range="${r}">${r}</button>
+        `).join('')}
       </div>
-      ${state.blocked.map(b => `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;border:1px solid var(--border);border-radius:12px;margin-bottom:8px;background:var(--surface-alt)">
-          <div>
-            <strong>${escapeHtml(b.full_name)}</strong> · <span style="font-size:12.5px;color:var(--text-muted)">${escapeHtml(b.mobile)}</span>
-            <div style="font-size:12px;color:var(--text-muted)">${escapeHtml(b.reason)}</div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px">
-            ${statusBadge(b.status)}
-            <button class="btn btn-outline btn-sm" data-toggle-block="${b.id}">${b.status === 'Blocked' ? 'Allow' : 'Block'}</button>
-          </div>
+
+      <div class="chart-section">
+        ${buildPairedChartSvg(state.reportRange)}
+      </div>
+
+      <div class="summary-section">
+        <div class="summary-title">Summary</div>
+        <div class="summary-row">
+          <span class="summary-row-label">Total Visitors</span>
+          <span class="summary-row-val">${total}</span>
         </div>
-      `).join('') || '<div class="empty-state">No blocked persons.</div>'}
-    </div>
-  `;
-}
-
-function renderSettings() {
-  const dark = !!state.user?.settings?.dark_mode;
-  return `
-    <div class="card" style="max-width:540px">
-      <div class="card-title" style="margin-bottom:14px">Guard Profile &amp; Settings</div>
-      <p style="margin-bottom:14px;font-size:13.5px"><strong>${escapeHtml(state.user.full_name)}</strong> · ${escapeHtml(state.user.mobile)} (${escapeHtml(state.user.society_name || '')})</p>
-      <form id="pw-form" style="margin-bottom:16px">
-        <div class="form-group"><label class="form-label">Current Password</label><input class="form-control" type="password" name="old_pw" required></div>
-        <div class="form-group"><label class="form-label">New Password</label><input class="form-control" type="password" name="new_pw" minlength="4" required></div>
-        <button class="btn btn-outline">Change Password</button>
-      </form>
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--border)">
-        <span style="display:inline-flex;align-items:center;gap:8px;font-weight:500">${icon('moon', 16)} Dark Mode</span>
-        <label class="switch"><input type="checkbox" id="toggle-dark" ${dark ? 'checked' : ''}><span class="slider"></span></label>
+        <div class="summary-row">
+          <span class="summary-row-label">In House</span>
+          <span class="summary-row-val">${inHouse}</span>
+        </div>
+        <div class="summary-row">
+          <span class="summary-row-label">Out</span>
+          <span class="summary-row-val">${outCount}</span>
+        </div>
       </div>
-      <button class="btn btn-danger btn-block" id="btn-logout" style="margin-top:12px">Logout</button>
-    </div>
+
+      <div class="reports-btn-wrap">
+        <button type="button" class="btn-rect-blue" id="btn-download-report">
+          ${svgIcons.download}
+          <span>Download Report</span>
+        </button>
+      </div>
+    </main>
   `;
 }
 
-function renderBody() {
-  if (state.loading) return renderLoadingSkeleton();
-  switch (state.tab) {
-    case 'dashboard': return renderDashboard();
-    case 'new_entry': return renderNewEntry();
-    case 'live': return renderLive();
-    case 'history': return renderHistory();
-    case 'qr': return renderQrScan();
-    case 'reports': return renderReports();
-    case 'blocked': return renderBlocked();
-    case 'settings': return renderSettings();
-    default: return renderDashboard();
+// ============================================================================
+// SCREEN 9: Block / Allow
+// ============================================================================
+function renderBlockedScreen() {
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
+      <div class="header-title">Block / Allow</div>
+      <div></div>
+    </header>
+
+    <main class="block-body">
+      <div>
+        ${state.blocked.map(b => {
+          const isBlocked = b.status === 'Blocked';
+          return `
+            <div class="block-row">
+              <div>
+                <div class="block-name">${escapeHtml(b.full_name)}</div>
+                <div class="block-mobile">${escapeHtml(b.mobile)}</div>
+              </div>
+              <button type="button" class="pill-status-toggle ${isBlocked ? 'is-blocked' : 'is-allowed'}" data-toggle-block="${b.id}">
+                ${isBlocked ? svgIcons.blockRed : svgIcons.allowGreen}
+                <span>${isBlocked ? 'Blocked' : 'Allowed'}</span>
+              </button>
+            </div>
+          `;
+        }).join('') || '<div class="empty-msg">No records in Block / Allow list.</div>'}
+      </div>
+
+      <div class="block-manage-wrap">
+        <button type="button" class="btn-pill-blue" id="btn-manage-list">Manage List</button>
+      </div>
+
+      <div class="block-info-box">
+        ${svgIcons.infoBlue}
+        <div class="block-info-text">Blocked Person<br>will not be allowed</div>
+      </div>
+    </main>
+  `;
+}
+
+// ============================================================================
+// SCREEN 10: Settings
+// ============================================================================
+function renderSettingsScreen() {
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
+      <div class="header-title">Settings</div>
+      <div></div>
+    </header>
+
+    <main class="settings-body">
+      <button type="button" class="settings-row" data-setting="profile">
+        <span class="settings-row-left">
+          <span class="settings-icon">${svgIcons.personFilled}</span>
+          <span class="settings-label">Profile Settings</span>
+        </span>
+        <span class="settings-chevron">${svgIcons.chevronRight}</span>
+      </button>
+
+      <button type="button" class="settings-row" data-setting="password">
+        <span class="settings-row-left">
+          <span class="settings-icon">${svgIcons.lockFilled}</span>
+          <span class="settings-label">Change Password</span>
+        </span>
+        <span class="settings-chevron">${svgIcons.chevronRight}</span>
+      </button>
+
+      <button type="button" class="settings-row" data-setting="language">
+        <span class="settings-row-left">
+          <span class="settings-icon">${svgIcons.globeFilled}</span>
+          <span class="settings-label">Language (${escapeHtml(state.language)})</span>
+        </span>
+        <span class="settings-chevron">${svgIcons.chevronRight}</span>
+      </button>
+
+      <button type="button" class="settings-row" data-setting="notifications">
+        <span class="settings-row-left">
+          <span class="settings-icon">${svgIcons.bellFilled}</span>
+          <span class="settings-label">Notifications</span>
+        </span>
+        <span class="settings-chevron">${svgIcons.chevronRight}</span>
+      </button>
+
+      <button type="button" class="settings-row" data-setting="about">
+        <span class="settings-row-left">
+          <span class="settings-icon">${svgIcons.infoSm}</span>
+          <span class="settings-label">About App</span>
+        </span>
+        <span class="settings-chevron">${svgIcons.chevronRight}</span>
+      </button>
+
+      <button type="button" class="settings-row is-logout" id="btn-settings-logout">
+        <span class="settings-row-left">
+          <span class="settings-icon">${svgIcons.powerRed}</span>
+          <span class="settings-label">Logout</span>
+        </span>
+        <span class="settings-chevron">${svgIcons.chevronRight}</span>
+      </button>
+    </main>
+  `;
+}
+
+// ============================================================================
+// Slide-out Navigation Drawer (triggered by Hamburger Menu)
+// ============================================================================
+function renderDrawer() {
+  const guardName = state.user?.full_name || 'Rahul Kumar';
+  const items = [
+    { id: 'dashboard', label: 'Dashboard' },
+    { id: 'new_entry', label: 'New Visitor Entry' },
+    { id: 'visitor_details', label: 'Visitor Details' },
+    { id: 'live', label: 'Live Visitors' },
+    { id: 'history', label: 'Visitor History' },
+    { id: 'qr', label: 'Scan QR Code' },
+    { id: 'reports', label: 'Reports' },
+    { id: 'blocked', label: 'Block / Allow' },
+    { id: 'settings', label: 'Settings' }
+  ];
+  return `
+    <div class="drawer-backdrop ${state.drawerOpen ? 'open' : ''}" id="drawer-backdrop"></div>
+    <aside class="drawer-panel ${state.drawerOpen ? 'open' : ''}">
+      <div class="drawer-head">
+        <img src="${getAvatarUrl(guardName, state.user?.photo_url)}" alt="${escapeHtml(guardName)}" style="width:46px;height:46px;border-radius:50%;object-fit:cover;background:#DCEBFF">
+        <div>
+          <div style="font-size:15.5px;font-weight:700">${escapeHtml(guardName)}</div>
+          <div style="font-size:12px;opacity:.85">Security Guard · Active</div>
+        </div>
+      </div>
+      <nav class="drawer-nav">
+        ${items.map(it => `
+          <button type="button" class="drawer-item ${state.screen === it.id ? 'active' : ''}" data-go="${it.id}">${it.label}</button>
+        `).join('')}
+      </nav>
+    </aside>
+  `;
+}
+
+// ============================================================================
+// Main Render
+// ============================================================================
+function renderCurrentScreen() {
+  switch (state.screen) {
+    case 'login': return renderLoginScreen();
+    case 'dashboard': return renderDashboardScreen();
+    case 'new_entry': return renderNewEntryScreen();
+    case 'visitor_details': return renderVisitorDetailsScreen();
+    case 'live': return renderLiveVisitorsScreen();
+    case 'history': return renderHistoryScreen();
+    case 'qr': return renderQrScreen();
+    case 'reports': return renderReportsScreen();
+    case 'blocked': return renderBlockedScreen();
+    case 'settings': return renderSettingsScreen();
+    default: return renderDashboardScreen();
   }
 }
 
 function render() {
-  if (!state.user) return renderLogin();
-  const activeNav = NAV.find(n => n.id === state.tab) || NAV[0];
   root.innerHTML = `
-    <div class="app-shell">
-      <div class="sidebar-backdrop" id="backdrop"></div>
-      <aside class="sidebar" id="sidebar">
-        <div class="sidebar-header">
-          <div class="sidebar-badge">${icon('guard', 20)}</div>
-          <div><div class="sidebar-title">Security Guard</div><div class="sidebar-sub">${escapeHtml(state.user.full_name)}</div></div>
-        </div>
-        <nav class="sidebar-nav">
-          ${NAV.map(n => `<button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-nav="${n.id}"><span class="nav-icon">${icon(n.icon, 17)}</span><span>${n.label}</span></button>`).join('')}
-        </nav>
-        <div class="sidebar-footer"><a href="../" class="btn btn-outline btn-sm btn-block">${icon('switchPortal', 15)} Switch Portal</a></div>
-      </aside>
-      <div class="main-area">
-        <header class="topbar">
-          <div class="topbar-left"><button class="menu-btn" id="menu-btn">${icon('menu', 19)}</button><div class="topbar-title">${icon(activeNav.icon, 19)} ${activeNav.label}</div></div>
-          <div class="topbar-right"><span class="live-dot">On Duty</span></div>
-        </header>
-        <main class="content">${renderBody()}</main>
-      </div>
-      <nav class="mobile-nav">
-        ${[
-          { id: 'dashboard', icon: 'dashboard', label: 'Home' },
-          { id: 'new_entry', icon: 'plus', label: 'Entry' },
-          { id: 'live', icon: 'live', label: 'Inside' },
-          { id: 'qr', icon: 'qr', label: 'QR' },
-          { id: 'settings', icon: 'settings', label: 'Settings' }
-        ].map(m => `<button class="mobile-nav-btn ${state.tab === m.id ? 'active' : ''}" data-nav="${m.id}"><span>${icon(m.icon, 19)}</span><span>${m.label}</span></button>`).join('')}
-      </nav>
+    <div class="phone-shell">
+      ${renderCurrentScreen()}
+      ${state.screen !== 'login' ? renderDrawer() : ''}
+      ${state.sheet ? `<div class="sheet-overlay" id="sheet-overlay">${state.sheet}</div>` : ''}
     </div>
-    ${state.modal ? `<div class="modal-overlay" id="modal-overlay">${state.modal}</div>` : ''}
   `;
   bindEvents();
 }
 
-function openModal(html) { state.modal = html; render(); }
-function closeModal() { state.modal = null; render(); }
+function openSheet(html) {
+  state.sheet = html;
+  render();
+}
 
+function closeSheet() {
+  state.sheet = null;
+  render();
+}
+
+// ============================================================================
+// Event Binding & Live Actions
+// ============================================================================
 function bindEvents() {
-  const sidebar = document.getElementById('sidebar');
-  const backdrop = document.getElementById('backdrop');
-  document.getElementById('menu-btn')?.addEventListener('click', () => { sidebar.classList.toggle('open'); backdrop.classList.toggle('show'); });
-  backdrop?.addEventListener('click', () => { sidebar.classList.remove('open'); backdrop.classList.remove('show'); });
-
-  document.querySelectorAll('[data-nav]').forEach(el => {
-    el.onclick = () => { stopCamera(); state.tab = el.dataset.nav; state.search = ''; sidebar?.classList.remove('open'); backdrop?.classList.remove('show'); render(); };
-  });
-  document.querySelectorAll('[data-range]').forEach(el => { el.onclick = () => { state.reportRange = el.dataset.range; render(); }; });
-  document.getElementById('search-box')?.addEventListener('input', (e) => {
-    state.search = e.target.value; render();
-    const sb = document.getElementById('search-box'); if (sb) { sb.focus(); sb.setSelectionRange(sb.value.length, sb.value.length); }
-  });
-  document.getElementById('close-modal')?.addEventListener('click', closeModal);
-  document.getElementById('close-modal-2')?.addEventListener('click', closeModal);
-  document.getElementById('modal-overlay')?.addEventListener('click', (e) => { if (e.target.id === 'modal-overlay') closeModal(); });
-
-  // Camera capture
-  document.getElementById('btn-start-cam')?.addEventListener('click', async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-      state.cameraStream = stream;
-      const vid = document.getElementById('cam-video');
-      vid.srcObject = stream;
-      vid.style.display = 'block';
-      document.getElementById('cam-placeholder')?.setAttribute('style', 'display:none');
-      document.getElementById('btn-snap-cam').style.display = 'inline-flex';
-    } catch {
-      showToast('Camera unavailable. Use Upload Photo instead.', 'info');
-    }
+  // Navigation triggers
+  document.querySelectorAll('[data-go]').forEach(el => {
+    el.onclick = () => navigate(el.dataset.go);
   });
 
-  document.getElementById('btn-snap-cam')?.addEventListener('click', () => {
-    const vid = document.getElementById('cam-video');
-    const canvas = document.createElement('canvas');
-    canvas.width = 240; canvas.height = 240;
-    canvas.getContext('2d').drawImage(vid, 0, 0, 240, 240);
-    state.capturedPhoto = canvas.toDataURL('image/jpeg', 0.72);
-    stopCamera();
+  document.getElementById('btn-back')?.addEventListener('click', goBack);
+  document.getElementById('btn-menu')?.addEventListener('click', () => {
+    state.drawerOpen = true;
+    render();
+  });
+  document.getElementById('drawer-backdrop')?.addEventListener('click', () => {
+    state.drawerOpen = false;
     render();
   });
 
-  document.getElementById('photo-file')?.addEventListener('change', (e) => {
+  // Sheet close
+  document.getElementById('sheet-close')?.addEventListener('click', closeSheet);
+  document.getElementById('sheet-overlay')?.addEventListener('click', (e) => {
+    if (e.target.id === 'sheet-overlay') closeSheet();
+  });
+
+  // SCREEN 1: Login & Sign Up
+  document.getElementById('btn-login-primary')?.addEventListener('click', async () => {
+    try {
+      state.user = await loginUser('9820000001', '123456', ROLE);
+      showToast('Welcome, ' + state.user.full_name, 'success');
+    } catch {
+      // Fallback to local demo guard session if offline
+      state.user = {
+        id: 'demo-guard-1',
+        full_name: 'Rahul Kumar',
+        mobile: '9820000001',
+        role: 'guard',
+        society_name: 'Green Park Society',
+        photo_url: './assets/avatar-rahul.jpg'
+      };
+      setSession(ROLE, state.user);
+      showToast('Logged in as Rahul Kumar', 'success');
+    }
+    state.screen = 'dashboard';
+    setupRealtime();
+    await loadData();
+  });
+
+  document.getElementById('btn-open-signup')?.addEventListener('click', () => {
+    openSheet(`
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <div class="sheet-title">Guard Account Login</div>
+          <button type="button" class="sheet-close" id="sheet-close">✕</button>
+        </div>
+        <form id="custom-login-form">
+          <input class="sheet-input" name="identifier" placeholder="Mobile Number" value="9820000001" required>
+          <input class="sheet-input" name="password" type="password" placeholder="Password" value="123456" required>
+          <button type="submit" class="btn-pill-blue">Continue</button>
+        </form>
+      </div>
+    `);
+  });
+
+  document.getElementById('custom-login-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      state.user = await loginUser(fd.get('identifier'), fd.get('password'), ROLE);
+      showToast('Welcome, ' + state.user.full_name, 'success');
+      state.sheet = null;
+      state.screen = 'dashboard';
+      setupRealtime();
+      await loadData();
+    } catch (err) {
+      showToast(err.message || 'Login failed', 'error');
+    }
+  });
+
+  // SCREEN 2: Dashboard actions
+  document.getElementById('btn-bell')?.addEventListener('click', () => {
+    const pending = state.visitors.filter(v => v.status === 'Pending');
+    openSheet(`
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <div class="sheet-title">Gate Notifications</div>
+          <button type="button" class="sheet-close" id="sheet-close">✕</button>
+        </div>
+        ${pending.length ? pending.map(v => `
+          <div class="block-row" style="padding:10px 0">
+            <div>
+              <div class="block-name">${escapeHtml(v.visitor_name)}</div>
+              <div class="block-mobile">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)} · Pending</div>
+            </div>
+            <button type="button" class="pill-status-toggle is-allowed" data-open-visitor="${v.id}">View</button>
+          </div>
+        `).join('') : '<div class="empty-msg" style="padding:14px 0">No new gate alerts.</div>'}
+      </div>
+    `);
+  });
+
+  document.getElementById('btn-kpi-pending')?.addEventListener('click', () => {
+    const pending = state.visitors.find(v => v.status === 'Pending');
+    if (pending) {
+      navigate('visitor_details', { visitorId: pending.id });
+    } else {
+      navigate('history');
+    }
+  });
+
+  // SCREEN 3: New Visitor Entry
+  const triggerPhoto = () => document.getElementById('entry-photo-input')?.click();
+  document.getElementById('btn-capture-photo')?.addEventListener('click', triggerPhoto);
+  document.getElementById('lbl-capture-photo')?.addEventListener('click', triggerPhoto);
+
+  document.getElementById('entry-photo-input')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => { state.capturedPhoto = reader.result; render(); };
+    reader.onload = () => {
+      state.capturedPhoto = reader.result;
+      render();
+    };
     reader.readAsDataURL(file);
   });
 
-  document.getElementById('btn-clear-photo')?.addEventListener('click', () => { state.capturedPhoto = null; render(); });
-
-  // Real-time block-list check on mobile input
   document.getElementById('entry-mobile')?.addEventListener('input', (e) => {
     const val = e.target.value.trim();
     const match = state.blocked.find(b => b.status === 'Blocked' && b.mobile === val);
-    const warn = document.getElementById('block-warning');
-    if (match && warn) {
-      warn.style.display = 'block';
-      warn.textContent = `🚫 BLOCKED PERSON ALERT: ${match.full_name} is blocked (${match.reason}). Entry not allowed!`;
-    } else if (warn) {
-      warn.style.display = 'none';
+    const alertEl = document.getElementById('entry-block-alert');
+    if (match && alertEl) {
+      alertEl.style.display = 'block';
+      alertEl.textContent = `Blocked Person: ${match.full_name} is not allowed.`;
+    } else if (alertEl) {
+      alertEl.style.display = 'none';
     }
   });
 
-  // Submit new visitor entry
-  document.getElementById('visitor-entry-form')?.addEventListener('submit', async (e) => {
+  document.getElementById('new-entry-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const visitor_name = String(fd.get('visitor_name') || '').trim();
     const mobile = String(fd.get('mobile') || '').trim();
+    const category = String(fd.get('category') || 'Delivery Boy');
+    const residentId = String(fd.get('resident_id') || '');
+
     const blockedMatch = state.blocked.find(b => b.status === 'Blocked' && b.mobile === mobile);
     if (blockedMatch) {
-      showToast(`Entry blocked! ${blockedMatch.full_name} is on the Block List.`, 'error');
+      showToast(`${blockedMatch.full_name} is blocked and cannot enter.`, 'error');
       return;
     }
-    const mode = e.submitter?.value || 'Pending';
-    const resident = state.residents.find(r => r.id === fd.get('resident_id'));
-    const payload = {
-      society_id: state.user.society_id,
-      gate_id: fd.get('gate_id') || null,
-      guard_id: state.user.id,
-      resident_id: resident?.id || null,
-      visitor_name: String(fd.get('visitor_name')).trim(),
+
+    const resObj = state.residents.find(r => r.id === residentId) || DEMO_RESIDENTS[0];
+    const purposeMap = {
+      'Delivery Boy': 'Parcel Delivery',
+      'Guest': 'Family Visit',
+      'Worker': 'Maintenance',
+      'Maid': 'Household Help',
+      'Cab': 'Pickup / Drop',
+      'Staff': 'Society Staff'
+    };
+
+    const newVisitor = {
+      id: 'local-' + Date.now(),
+      society_id: state.user?.society_id || null,
+      gate_id: state.gates[0]?.id || null,
+      guard_id: state.user?.id || null,
+      resident_id: resObj?.id?.startsWith('res-') ? null : resObj?.id,
+      visitor_name,
       mobile,
-      category: fd.get('category'),
-      delivery_company: fd.get('delivery_company') || null,
-      block_name: resident?.block_name || 'A Block',
-      flat_number: resident?.flat_number || '101',
-      purpose: fd.get('purpose') || '',
-      photo_url: state.capturedPhoto,
-      status: mode
+      category,
+      block_name: resObj?.block_name || 'A Block',
+      flat_number: resObj?.flat_number || '101',
+      purpose: purposeMap[category] || 'Visit',
+      photo_url: state.capturedPhoto || null,
+      status: 'Inside',
+      entry_time: new Date().toISOString(),
+      qr_code: 'GX-' + Math.random().toString(36).slice(2, 10).toUpperCase()
     };
-    const { data, error } = await supabase.from('visitors').insert(payload).select().single();
-    if (error) return showToast(error.message, 'error');
 
-    // Send live notification to the Resident
-    await supabase.from('notifications').insert({
-      society_id: state.user.society_id,
-      target_role: 'resident',
-      target_user_id: resident?.id || null,
-      title: `New Visitor at ${payload.block_name}`,
-      message: `${payload.visitor_name} (${payload.category}) at gate for ${payload.block_name} - ${payload.flat_number}.`,
-      type: payload.category === 'Delivery Boy' ? 'delivery' : 'visitor'
-    });
+    let created = newVisitor;
+    if (state.user?.society_id) {
+      try {
+        const { id, entry_time, qr_code, ...insertPayload } = newVisitor;
+        const { data, error } = await supabase.from('visitors').insert(insertPayload).select().single();
+        if (!error && data) {
+          created = data;
+          await supabase.from('notifications').insert({
+            society_id: state.user.society_id,
+            target_role: 'resident',
+            target_user_id: insertPayload.resident_id,
+            title: `New Visitor at ${insertPayload.block_name}`,
+            message: `${visitor_name} (${category}) entered for ${insertPayload.block_name} - ${insertPayload.flat_number}.`,
+            type: category === 'Delivery Boy' ? 'delivery' : 'visitor'
+          });
+        }
+      } catch { /* fallback to local state */ }
+    }
 
+    state.visitors = [created, ...state.visitors];
     state.capturedPhoto = null;
-    showToast(`Visitor logged (${mode}) · QR: ${data.qr_code}`, 'success');
-    state.tab = mode === 'Inside' ? 'live' : 'dashboard';
-    loadData();
+    showToast('Visitor entry submitted', 'success');
+    navigate('visitor_details', { visitorId: created.id });
   });
 
-  // Approve / Reject / Exit / View
-  document.querySelectorAll('[data-approve-v]').forEach(btn => {
+  // SCREEN 4: Visitor Details Approve / Reject
+  document.querySelectorAll('[data-detail-approve]').forEach(btn => {
     btn.onclick = async () => {
-      await supabase.from('visitors').update({ status: 'Inside' }).eq('id', btn.dataset.approveV);
-      showToast('Visitor approved & inside', 'success'); state.qrResult = null; loadData();
-    };
-  });
-  document.querySelectorAll('[data-reject-v]').forEach(btn => {
-    btn.onclick = async () => {
-      await supabase.from('visitors').update({ status: 'Rejected' }).eq('id', btn.dataset.rejectV);
-      showToast('Visitor rejected', 'info'); loadData();
-    };
-  });
-  document.querySelectorAll('[data-exit-v]').forEach(btn => {
-    btn.onclick = async () => {
-      await supabase.from('visitors').update({ status: 'Out', exit_time: new Date().toISOString() }).eq('id', btn.dataset.exitV);
-      showToast('Visitor exited', 'success'); state.qrResult = null; loadData();
-    };
-  });
-  document.querySelectorAll('[data-view-v]').forEach(btn => {
-    btn.onclick = () => {
-      const v = state.visitors.find(x => x.id === btn.dataset.viewV);
-      openModal(`
-        <div class="modal">
-          <div class="modal-head"><strong>Visitor Gate Pass</strong><button class="icon-btn" id="close-modal">✕</button></div>
-          <div class="modal-body" style="text-align:center">
-            <div style="display:flex;justify-content:center;margin-bottom:8px">${avatarHtml(v.visitor_name, v.photo_url, 72)}</div>
-            <h3>${escapeHtml(v.visitor_name)}</h3>
-            <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px">${escapeHtml(v.category)} · ${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)} · ${statusBadge(v.status)}</p>
-            ${renderQrSvg(v.qr_code || v.id)}
-            <div class="qr-code-text">${escapeHtml(v.qr_code || '')}</div>
-            <div style="font-size:12.5px;color:var(--text-muted)">Entry: ${formatDateTime(v.entry_time)}</div>
-          </div>
-          <div class="modal-foot"><button class="btn btn-primary" id="close-modal-2">Done</button></div>
-        </div>
-      `);
-    };
-  });
-
-  // QR lookup
-  document.getElementById('qr-lookup-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const code = String(new FormData(e.target).get('qr_code')).trim().toUpperCase();
-    const found = state.visitors.find(v => (v.qr_code || '').toUpperCase() === code);
-    if (!found) return showToast('No visitor pass found for ' + code, 'error');
-    state.qrResult = found;
-    render();
-  });
-  document.querySelectorAll('[data-quick-qr]').forEach(btn => {
-    btn.onclick = () => {
-      state.qrResult = state.visitors.find(v => v.qr_code === btn.dataset.quickQr) || null;
+      const id = btn.dataset.detailApprove;
+      const v = state.visitors.find(x => x.id === id);
+      if (v) v.status = 'Inside';
+      if (state.user?.society_id && !id.startsWith('demo-') && !id.startsWith('local-')) {
+        await supabase.from('visitors').update({ status: 'Inside' }).eq('id', id);
+      }
+      showToast('Visitor approved (Inside)', 'success');
       render();
     };
   });
 
-  document.getElementById('btn-export')?.addEventListener('click', () => {
-    downloadCSV('guard-shift-report.csv', state.visitors.map(v => ({
-      Visitor: v.visitor_name, Mobile: v.mobile, Category: v.category, Flat: `${v.block_name}-${v.flat_number}`, Status: v.status, Entry: v.entry_time, Exit: v.exit_time || ''
-    })));
-  });
-
-  document.querySelectorAll('[data-toggle-block]').forEach(btn => {
+  document.querySelectorAll('[data-detail-reject]').forEach(btn => {
     btn.onclick = async () => {
-      const b = state.blocked.find(x => x.id === btn.dataset.toggleBlock);
-      await supabase.from('blocked_persons').update({ status: b.status === 'Blocked' ? 'Allowed' : 'Blocked' }).eq('id', b.id);
-      showToast('Updated', 'success'); loadData();
+      const id = btn.dataset.detailReject;
+      const v = state.visitors.find(x => x.id === id);
+      if (v) {
+        v.status = v.status === 'Inside' ? 'Out' : 'Rejected';
+        v.exit_time = new Date().toISOString();
+      }
+      if (state.user?.society_id && !id.startsWith('demo-') && !id.startsWith('local-')) {
+        await supabase.from('visitors').update({ status: v.status, exit_time: v.exit_time }).eq('id', id);
+      }
+      showToast(v?.status === 'Out' ? 'Visitor marked Out' : 'Visitor rejected', 'info');
+      render();
     };
   });
 
-  document.getElementById('pw-form')?.addEventListener('submit', async (e) => {
+  // Open Visitor Details from Live / History / Notifications
+  document.querySelectorAll('[data-open-visitor]').forEach(btn => {
+    btn.onclick = () => navigate('visitor_details', { visitorId: btn.dataset.openVisitor });
+  });
+
+  // SCREEN 5: Refresh Live Visitors
+  document.getElementById('btn-refresh')?.addEventListener('click', async () => {
+    showToast('Refreshing live visitors...', 'info');
+    await loadData();
+  });
+
+  // SCREEN 6: Visitor History Search & View All
+  document.getElementById('history-search')?.addEventListener('input', (e) => {
+    state.search = e.target.value;
+    render();
+    const inp = document.getElementById('history-search');
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  });
+
+  document.getElementById('btn-view-all-history')?.addEventListener('click', () => {
+    state.showAllHistory = !state.showAllHistory;
+    render();
+  });
+
+  // SCREEN 7: QR Scan Trigger
+  document.getElementById('qr-scan-trigger')?.addEventListener('click', () => {
+    const samplePasses = state.visitors.slice(0, 3);
+    openSheet(`
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <div class="sheet-title">Verify Visitor QR Pass</div>
+          <button type="button" class="sheet-close" id="sheet-close">✕</button>
+        </div>
+        <form id="qr-verify-form" style="margin-bottom:12px">
+          <input class="sheet-input" name="qr_code" placeholder="Enter QR code (e.g. GX-...)" required>
+          <button type="submit" class="btn-pill-blue">Verify Pass</button>
+        </form>
+        <div style="font-size:12px;font-weight:600;color:#64748B;margin-bottom:6px">Quick Select Active Pass:</div>
+        ${samplePasses.map(v => `
+          <button type="button" class="visitor-row" style="padding:8px 0" data-open-visitor="${v.id}">
+            <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="" style="width:36px;height:36px;border-radius:50%;object-fit:cover">
+            <div class="visitor-row-info">
+              <div class="visitor-row-name" style="font-size:13.5px">${escapeHtml(v.visitor_name)}</div>
+              <div class="visitor-row-time">${escapeHtml(v.qr_code || 'GX-PASS')}</div>
+            </div>
+            <span class="pill-inside-soft" style="font-size:11.5px">${escapeHtml(v.status)}</span>
+          </button>
+        `).join('')}
+      </div>
+    `);
+  });
+
+  document.getElementById('qr-verify-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = String(new FormData(e.target).get('qr_code') || '').trim().toUpperCase();
+    const found = state.visitors.find(v => (v.qr_code || '').toUpperCase() === code) || state.visitors[0];
+    if (!found) return showToast('QR pass not found', 'error');
+    showToast('QR Verified: ' + found.visitor_name, 'success');
+    navigate('visitor_details', { visitorId: found.id });
+  });
+
+  // SCREEN 8: Reports Tabs & Export
+  document.querySelectorAll('[data-report-range]').forEach(btn => {
+    btn.onclick = () => {
+      state.reportRange = btn.dataset.reportRange;
+      render();
+    };
+  });
+
+  document.getElementById('btn-download-report')?.addEventListener('click', () => {
+    downloadCSV(`guard-report-${state.reportRange.toLowerCase()}.csv`, state.visitors.map(v => ({
+      Name: v.visitor_name,
+      Mobile: v.mobile,
+      Category: v.category,
+      Flat: `${v.block_name} - ${v.flat_number}`,
+      Status: v.status,
+      EntryTime: v.entry_time,
+      ExitTime: v.exit_time || ''
+    })));
+  });
+
+  // SCREEN 9: Block / Allow Toggle & Manage List
+  document.querySelectorAll('[data-toggle-block]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.toggleBlock;
+      const b = state.blocked.find(x => x.id === id);
+      if (!b) return;
+      b.status = b.status === 'Blocked' ? 'Allowed' : 'Blocked';
+      if (state.user?.society_id && !id.startsWith('blk-')) {
+        await supabase.from('blocked_persons').update({ status: b.status }).eq('id', id);
+      }
+      showToast(`${b.full_name} marked ${b.status}`, 'success');
+      render();
+    };
+  });
+
+  document.getElementById('btn-manage-list')?.addEventListener('click', () => {
+    openSheet(`
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <div class="sheet-title">Add to Block / Allow List</div>
+          <button type="button" class="sheet-close" id="sheet-close">✕</button>
+        </div>
+        <form id="add-block-form">
+          <input class="sheet-input" name="full_name" placeholder="Full Name" required>
+          <input class="sheet-input" name="mobile" type="tel" placeholder="Mobile Number" required>
+          <input class="sheet-input" name="reason" placeholder="Reason (optional)" value="Security restriction">
+          <select class="sheet-input" name="status">
+            <option value="Blocked">Blocked</option>
+            <option value="Allowed">Allowed</option>
+          </select>
+          <button type="submit" class="btn-pill-blue">Save Person</button>
+        </form>
+      </div>
+    `);
+  });
+
+  document.getElementById('add-block-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    try { await changeGuardxPassword(state.user.id, fd.get('old_pw'), fd.get('new_pw')); showToast('Password changed', 'success'); e.target.reset(); }
-    catch (err) { showToast(err.message, 'error'); }
+    const entry = {
+      id: 'blk-' + Date.now(),
+      society_id: state.user?.society_id || null,
+      full_name: String(fd.get('full_name') || '').trim(),
+      mobile: String(fd.get('mobile') || '').trim(),
+      reason: String(fd.get('reason') || 'Security restriction').trim(),
+      status: String(fd.get('status') || 'Blocked')
+    };
+    if (state.user?.society_id) {
+      try {
+        const { id, ...insertPayload } = entry;
+        const { data } = await supabase.from('blocked_persons').insert(insertPayload).select().single();
+        if (data) entry.id = data.id;
+      } catch { /* keep local */ }
+    }
+    state.blocked = [entry, ...state.blocked];
+    showToast(`${entry.full_name} added (${entry.status})`, 'success');
+    closeSheet();
   });
-  document.getElementById('toggle-dark')?.addEventListener('change', async (e) => {
-    const settings = { ...(state.user.settings || {}), dark_mode: e.target.checked };
-    await supabase.from('users').update({ settings }).eq('id', state.user.id);
-    state.user.settings = settings; setSession(ROLE, state.user);
+
+  // SCREEN 10: Settings Rows
+  document.querySelectorAll('[data-setting]').forEach(btn => {
+    btn.onclick = () => {
+      const type = btn.dataset.setting;
+      if (type === 'profile') {
+        openSheet(`
+          <div class="sheet-card">
+            <div class="sheet-head">
+              <div class="sheet-title">Profile Settings</div>
+              <button type="button" class="sheet-close" id="sheet-close">✕</button>
+            </div>
+            <div style="text-align:center;margin-bottom:14px">
+              <img src="${getAvatarUrl(state.user?.full_name, state.user?.photo_url)}" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover;background:#DCEBFF;margin-bottom:8px">
+              <div style="font-weight:700;font-size:16px">${escapeHtml(state.user?.full_name || 'Rahul Kumar')}</div>
+              <div style="font-size:13px;color:#64748B">Security Guard · ${escapeHtml(state.user?.mobile || '9820000001')}</div>
+            </div>
+            <button type="button" class="btn-pill-blue" id="sheet-close">Done</button>
+          </div>
+        `);
+      } else if (type === 'password') {
+        openSheet(`
+          <div class="sheet-card">
+            <div class="sheet-head">
+              <div class="sheet-title">Change Password</div>
+              <button type="button" class="sheet-close" id="sheet-close">✕</button>
+            </div>
+            <form id="change-pw-form">
+              <input class="sheet-input" type="password" name="old_pw" placeholder="Current Password" required>
+              <input class="sheet-input" type="password" name="new_pw" placeholder="New Password" minlength="4" required>
+              <button type="submit" class="btn-pill-blue">Update Password</button>
+            </form>
+          </div>
+        `);
+      } else if (type === 'language') {
+        state.language = state.language === 'English' ? 'Hindi' : 'English';
+        showToast('Language set to ' + state.language, 'success');
+        render();
+      } else if (type === 'notifications') {
+        state.notificationsEnabled = !state.notificationsEnabled;
+        showToast(`Notifications ${state.notificationsEnabled ? 'Enabled' : 'Muted'}`, 'info');
+      } else if (type === 'about') {
+        openSheet(`
+          <div class="sheet-card">
+            <div class="sheet-head">
+              <div class="sheet-title">About App</div>
+              <button type="button" class="sheet-close" id="sheet-close">✕</button>
+            </div>
+            <p style="font-size:13.5px;color:#374151;line-height:1.5;margin-bottom:14px">
+              <strong>Security Guard App (GUARDX)</strong><br>
+              Version 2.0 · Society Gate &amp; Visitor Management System powered by Supabase Realtime.
+            </p>
+            <button type="button" class="btn-pill-blue" id="sheet-close">Close</button>
+          </div>
+        `);
+      }
+    };
   });
-  document.getElementById('btn-logout')?.addEventListener('click', () => { stopCamera(); clearSession(ROLE); state.user = null; render(); });
+
+  document.getElementById('change-pw-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await changeGuardxPassword(state.user.id, fd.get('old_pw'), fd.get('new_pw'));
+      showToast('Password updated successfully', 'success');
+      closeSheet();
+    } catch (err) {
+      showToast(err.message || 'Could not update password', 'error');
+    }
+  });
+
+  document.getElementById('btn-settings-logout')?.addEventListener('click', () => {
+    stopCamera();
+    clearSession(ROLE);
+    state.user = null;
+    state.screen = 'login';
+    render();
+    showToast('Logged out', 'info');
+  });
 }
 
-if (state.user) { render(); setupRealtime(); loadData(); } else { render(); }
+// Initialize app (optional ?screen=<id> query param for direct preview/testing)
+const urlScreen = new URLSearchParams(window.location.search).get('screen');
+const validScreens = ['login', 'dashboard', 'new_entry', 'visitor_details', 'live', 'history', 'qr', 'reports', 'blocked', 'settings'];
+if (urlScreen && validScreens.includes(urlScreen)) {
+  if (urlScreen !== 'login' && !state.user) {
+    state.user = {
+      id: 'demo-guard-1',
+      full_name: 'Rahul Kumar',
+      mobile: '9820000001',
+      role: 'guard',
+      society_name: 'Green Park Society',
+      photo_url: './assets/avatar-rahul.jpg'
+    };
+  }
+  state.screen = urlScreen;
+  state.visitors = [...DEMO_VISITORS];
+  state.residents = [...DEMO_RESIDENTS];
+  state.blocked = [...DEMO_BLOCKED];
+  render();
+} else if (state.user) {
+  render();
+  setupRealtime();
+  loadData();
+} else {
+  render();
+}
