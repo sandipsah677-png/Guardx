@@ -258,7 +258,7 @@ function buildTrendChartSvg() {
     const x = padL + i * step + (step - bw) / 2;
     const y = padT + ch - bh;
     return `
-      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw}" height="${bh.toFixed(1)}" rx="2.5" fill="#1B6BE0"/>
+      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw}" height="${bh.toFixed(1)}" rx="3.5" fill="#3B2296"/>
       <text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="#374151" font-family="Inter,sans-serif">${d}</text>
     `;
   }).join('');
@@ -449,8 +449,8 @@ function buildPairedReportChart() {
     const h1 = Math.min(ch, (blueV[i] * mult / maxV) * ch);
     const h2 = Math.min(ch, (greenV[i] * mult / maxV) * ch);
     return `
-      <rect x="${(cx - bw - 1.5).toFixed(1)}" y="${(padT + ch - h1).toFixed(1)}" width="${bw}" height="${h1.toFixed(1)}" rx="2" fill="#1D6FE2"/>
-      <rect x="${(cx + 1.5).toFixed(1)}" y="${(padT + ch - h2).toFixed(1)}" width="${bw}" height="${h2.toFixed(1)}" rx="2" fill="#3CC668"/>
+      <rect x="${(cx - bw - 1.5).toFixed(1)}" y="${(padT + ch - h1).toFixed(1)}" width="${bw}" height="${h1.toFixed(1)}" rx="3" fill="#3B2296"/>
+      <rect x="${(cx + 1.5).toFixed(1)}" y="${(padT + ch - h2).toFixed(1)}" width="${bw}" height="${h2.toFixed(1)}" rx="3" fill="#FF7A00"/>
       <text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="#374151" font-family="Inter,sans-serif">${d}</text>
     `;
   }).join('');
