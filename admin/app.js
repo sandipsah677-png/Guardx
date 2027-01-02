@@ -1,6 +1,6 @@
 import {
   supabase, getSession, setSession, clearSession, applyUserTheme,
-  loginUser, createGuardxUser, changeGuardxPassword,
+  loginUser, createGuardxUser, changeGuardxPassword, adminResetGuardxPassword,
   showToast, escapeHtml, formatTime, formatDateTime, statusBadge, avatarHtml, downloadCSV, renderLoadingSkeleton
 } from '../shared/supabase-client.js';
 import { buildTrendData, renderBarChart } from '../shared/charts.js';
@@ -75,6 +75,8 @@ function setupRealtime() {
   supabase
     .channel('guardx-admin-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'visitors' }, () => loadAllData())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, () => loadAllData())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'societies' }, () => loadAllData())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => loadAllData())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'gates' }, () => loadAllData())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_persons' }, () => loadAllData())
@@ -266,7 +268,9 @@ function renderUserManagement(roleKey, title) {
                 <td>${escapeHtml(societyName(u.society_id))}</td>
                 <td>${escapeHtml([u.block_name, u.flat_number].filter(Boolean).join(' - ') || '—')}</td>
                 <td>${statusBadge(u.is_active ? 'Active' : 'Inactive')}</td>
-                <td>
+                <td style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button class="btn btn-outline btn-sm" data-edit-user="${u.id}">Edit</button>
+                  <button class="btn btn-outline btn-sm" data-reset-pw="${u.id}">Reset PW</button>
                   <button class="btn btn-outline btn-sm" data-toggle-user="${u.id}">${u.is_active ? 'Disable' : 'Enable'}</button>
                   <button class="btn btn-danger btn-sm" data-del-user="${u.id}">Delete</button>
                 </td>
@@ -767,6 +771,86 @@ function bindEvents() {
 
   // Users
   document.getElementById('btn-add-user')?.addEventListener('click', (e) => openAddUserModal(e.target.dataset.role));
+  document.querySelectorAll('[data-edit-user]').forEach(btn => {
+    btn.onclick = () => {
+      const u = state.users.find(x => x.id === btn.dataset.editUser);
+      if (!u) return;
+      openModal(`
+        <div class="modal">
+          <div class="modal-head"><strong>Edit ${escapeHtml(u.role.toUpperCase())}</strong><button class="icon-btn" id="close-modal">✕</button></div>
+          <form id="edit-user-form">
+            <div class="modal-body">
+              <div class="form-group">
+                <label class="form-label">Assigned Society</label>
+                <select class="form-control" name="society_id" required>
+                  ${state.societies.map(s => `<option value="${s.id}" ${s.id === u.society_id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group"><label class="form-label">Full Name</label><input class="form-control" name="full_name" required value="${escapeHtml(u.full_name)}"></div>
+              <div class="form-group"><label class="form-label">Mobile Number (Login ID)</label><input class="form-control" name="mobile" required value="${escapeHtml(u.mobile)}"></div>
+              <div class="form-group"><label class="form-label">Email</label><input class="form-control" type="email" name="email" value="${escapeHtml(u.email || '')}"></div>
+              <div class="grid-2">
+                <div class="form-group"><label class="form-label">Block / Building</label><input class="form-control" name="block_name" value="${escapeHtml(u.block_name || '')}"></div>
+                <div class="form-group"><label class="form-label">Flat / Assigned Gate</label><input class="form-control" name="flat_number" value="${escapeHtml(u.flat_number || '')}"></div>
+              </div>
+            </div>
+            <div class="modal-foot">
+              <button type="button" class="btn btn-outline" id="close-modal-2">Cancel</button>
+              <button type="submit" class="btn btn-primary">Save Changes</button>
+            </div>
+          </form>
+        </div>
+      `);
+      document.getElementById('edit-user-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const { error } = await supabase.from('users').update({
+          society_id: fd.get('society_id'),
+          full_name: String(fd.get('full_name')).trim(),
+          mobile: String(fd.get('mobile')).trim(),
+          email: String(fd.get('email') || '').trim() || null,
+          block_name: String(fd.get('block_name') || '').trim() || null,
+          flat_number: String(fd.get('flat_number') || '').trim() || null
+        }).eq('id', u.id);
+        if (error) return showToast(error.message, 'error');
+        showToast('User updated successfully', 'success');
+        closeModal();
+        loadAllData();
+      };
+    };
+  });
+  document.querySelectorAll('[data-reset-pw]').forEach(btn => {
+    btn.onclick = () => {
+      const u = state.users.find(x => x.id === btn.dataset.resetPw);
+      if (!u) return;
+      openModal(`
+        <div class="modal">
+          <div class="modal-head"><strong>Reset Password — ${escapeHtml(u.full_name)}</strong><button class="icon-btn" id="close-modal">✕</button></div>
+          <form id="reset-pw-form">
+            <div class="modal-body">
+              <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px">Login ID: <strong>${escapeHtml(u.mobile)}</strong> (${escapeHtml(u.role)})</p>
+              <div class="form-group"><label class="form-label">New Password</label><input class="form-control" name="new_pw" minlength="4" value="123456" required></div>
+            </div>
+            <div class="modal-foot">
+              <button type="button" class="btn btn-outline" id="close-modal-2">Cancel</button>
+              <button type="submit" class="btn btn-primary">Reset Password</button>
+            </div>
+          </form>
+        </div>
+      `);
+      document.getElementById('reset-pw-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const newPw = String(new FormData(e.target).get('new_pw')).trim();
+        try {
+          await adminResetGuardxPassword(u.id, newPw);
+          showToast(`Password reset for ${u.full_name}`, 'success');
+          closeModal();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      };
+    };
+  });
   document.querySelectorAll('[data-toggle-user]').forEach(btn => {
     btn.onclick = async () => {
       const u = state.users.find(x => x.id === btn.dataset.toggleUser);

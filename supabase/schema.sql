@@ -255,6 +255,33 @@ GRANT EXECUTE ON FUNCTION public.guardx_login(text, text, text) TO anon, authent
 GRANT EXECUTE ON FUNCTION public.guardx_create_user(uuid, text, text, text, text, text, text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.guardx_change_password(uuid, text, text) TO anon, authenticated;
 
+-- Admin password reset (Super Admin resets any user's password)
+CREATE OR REPLACE FUNCTION public.guardx_admin_reset_password(
+  p_user_id uuid,
+  p_new_password text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, guardx_private, extensions
+AS $$
+BEGIN
+  IF p_user_id IS NULL OR length(trim(coalesce(p_new_password, ''))) < 4 THEN
+    RETURN false;
+  END IF;
+
+  INSERT INTO guardx_private.credentials (user_id, password_hash, updated_at)
+  VALUES (p_user_id, crypt(p_new_password, gen_salt('bf')), now())
+  ON CONFLICT (user_id) DO UPDATE
+    SET password_hash = crypt(p_new_password, gen_salt('bf')),
+        updated_at = now();
+
+  RETURN true;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.guardx_admin_reset_password(uuid, text) TO anon, authenticated;
+
 -- RLS policies for GuardX portal operations (drop if re-running)
 DO $$
 DECLARE

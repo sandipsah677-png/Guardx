@@ -79,6 +79,16 @@ export async function changeGuardxPassword(userId, oldPassword, newPassword) {
   return true;
 }
 
+export async function adminResetGuardxPassword(userId, newPassword) {
+  const { data, error } = await supabase.rpc('guardx_admin_reset_password', {
+    p_user_id: userId,
+    p_new_password: newPassword
+  });
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error('Could not reset password.');
+  return true;
+}
+
 // Toast notifications
 export function showToast(message, type = 'info') {
   let container = document.getElementById('toast-container');

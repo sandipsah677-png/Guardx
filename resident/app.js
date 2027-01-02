@@ -246,7 +246,8 @@ async function loadData() {
         .or(`target_user_id.eq.${state.user.id},and(society_id.eq.${sid},target_role.in.(all,resident),target_user_id.is.null)`)
         .order('created_at', { ascending: false }).limit(50)
     ]);
-    state.visitors = (vis.data && vis.data.length) ? vis.data : [...DEMO_VISITORS];
+    // Strict flat privacy: only show visitors belonging to this resident's flat
+    state.visitors = vis.data || [];
 
     const liveDeliveries = state.visitors
       .filter(v => v.category === 'Delivery Boy' || v.delivery_company)
@@ -258,21 +259,17 @@ async function loadData() {
         time: v.entry_time,
         status: v.status === 'Out' ? 'Delivered' : 'Pending'
       }));
-    state.deliveries = liveDeliveries.length >= 3 ? liveDeliveries : [...liveDeliveries, ...DEMO_DELIVERIES.slice(liveDeliveries.length)];
+    state.deliveries = liveDeliveries;
 
-    if (ntf.data && ntf.data.length) {
-      state.notifications = ntf.data.map(n => ({
-        id: n.id,
-        type: n.type || 'visitor',
-        title: n.title || 'New Visitor Alert',
-        message: n.message || '',
-        time: formatTime(n.created_at),
-        read: !!n.is_read,
-        range: 'Daily'
-      }));
-    } else {
-      state.notifications = [...DEMO_NOTIFICATIONS];
-    }
+    state.notifications = (ntf.data || []).map(n => ({
+      id: n.id,
+      type: n.type || 'visitor',
+      title: n.title || 'New Visitor Alert',
+      message: n.message || '',
+      time: formatTime(n.created_at),
+      read: !!n.is_read,
+      range: 'Daily'
+    }));
   } catch {
     state.visitors = state.visitors.length ? state.visitors : [...DEMO_VISITORS];
     state.deliveries = state.deliveries.length ? state.deliveries : [...DEMO_DELIVERIES];
@@ -298,6 +295,11 @@ function setupRealtime() {
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'visitors' }, (payload) => {
         if (payload.new.resident_id === state.user?.id) loadData();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, (payload) => {
+        if (payload.new.target_user_id === state.user?.id || payload.new.society_id === state.user?.society_id) {
+          loadData();
+        }
       })
       .subscribe();
   } catch { /* ignore offline */ }
@@ -535,10 +537,17 @@ function renderVisitorDetailsScreen() {
           </div>
         </div>
         <div class="detail-row">
+          <div class="detail-icon">${svgIcons.personFilled}</div>
+          <div>
+            <div class="detail-label">Purpose</div>
+            <div class="detail-value">${escapeHtml(v.purpose || 'Visit')}</div>
+          </div>
+        </div>
+        <div class="detail-row">
           <div class="detail-icon">${svgIcons.clockFilled}</div>
           <div>
             <div class="detail-label">Entry Time</div>
-            <div class="detail-value">${formatTime(v.entry_time)}</div>
+            <div class="detail-value">${formatTime(v.entry_time)}${v.exit_time ? ` · Out: ${formatTime(v.exit_time)}` : ''}</div>
           </div>
         </div>
         <div class="detail-row">
@@ -1107,6 +1116,7 @@ function bindEvents() {
         await supabase.from('complaints').insert({
           society_id: state.user.society_id,
           resident_id: state.user.id,
+          flat_label: `${state.user.block_name || 'A Block'} - ${state.user.flat_number || '101'}`,
           category,
           description,
           photo_url: state.complaintPhoto || null,

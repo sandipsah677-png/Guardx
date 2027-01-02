@@ -163,15 +163,16 @@ async function loadData() {
     ]);
     state.society = soc.data || null;
     const allUsers = usr.data || [];
-    const liveGuards = allUsers.filter(u => u.role === 'guard');
-    const liveResidents = allUsers.filter(u => u.role === 'resident');
-    state.guards = liveGuards.length ? liveGuards : [...DEMO_GUARDS];
-    state.residents = liveResidents.length ? liveResidents : [...DEMO_RESIDENTS];
-    state.visitors = (vis.data && vis.data.length) ? vis.data : [...DEMO_VISITORS];
-    state.gates = (gat.data && gat.data.length) ? gat.data : [...DEMO_GATES];
-    state.notifications = (ntf.data && ntf.data.length)
-      ? ntf.data.map(n => ({ id: n.id, title: n.title || n.message || 'Alert', time: formatTime(n.created_at), is_read: !!n.is_read }))
-      : [...DEMO_NOTIFS];
+    state.guards = allUsers.filter(u => u.role === 'guard');
+    state.residents = allUsers.filter(u => u.role === 'resident');
+    state.visitors = vis.data || [];
+    state.gates = gat.data || [];
+    state.notifications = (ntf.data || []).map(n => ({
+      id: n.id,
+      title: n.title || n.message || 'Alert',
+      time: formatTime(n.created_at),
+      is_read: !!n.is_read
+    }));
   } catch {
     state.visitors = state.visitors.length ? state.visitors : [...DEMO_VISITORS];
     state.guards = state.guards.length ? state.guards : [...DEMO_GUARDS];
@@ -190,6 +191,7 @@ function setupRealtime() {
     supabase
       .channel('guardx-incharge-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'visitors' }, () => loadData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, () => loadData())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'gates' }, () => loadData())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => loadData())
       .subscribe();
@@ -820,6 +822,7 @@ function bindEvents() {
     el.onclick = () => {
       const v = state.visitors.find(x => x.id === el.dataset.visDetail);
       if (!v) return;
+      const loggedGuard = state.guards.find(g => g.id === v.guard_id);
       openSheet(`
         <div class="sheet-card">
           <div class="sheet-head"><div class="sheet-title">Visitor Details</div><button type="button" class="sheet-close" id="sheet-close">✕</button></div>
@@ -827,7 +830,9 @@ function bindEvents() {
             <img src="${getAvatar(v.visitor_name, v.photo_url)}" alt="" style="width:74px;height:74px;border-radius:50%;object-fit:cover;margin-bottom:8px">
             <div style="font-weight:700;font-size:16px">${escapeHtml(v.visitor_name)}</div>
             <div style="font-size:13px;color:#64748B">${escapeHtml(v.category)} · ${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number || '101')}</div>
-            <div style="font-size:12.5px;color:#475569;margin-top:4px">Mobile: ${escapeHtml(v.mobile || '—')} · Entry: ${formatTime(v.entry_time)}</div>
+            <div style="font-size:12.5px;color:#475569;margin-top:4px">Mobile: ${escapeHtml(v.mobile || '—')} · Purpose: ${escapeHtml(v.purpose || 'Visit')}</div>
+            <div style="font-size:12.5px;color:#475569;margin-top:3px">Entry: ${formatTime(v.entry_time)}${v.exit_time ? ` · Exit: ${formatTime(v.exit_time)}` : ''}</div>
+            ${loggedGuard ? `<div style="font-size:12px;color:#3B2296;font-weight:600;margin-top:4px">Logged by Guard: ${escapeHtml(loggedGuard.full_name)}</div>` : ''}
           </div>
           ${v.status === 'Inside' ? `<button type="button" class="btn-blue" id="btn-mark-out" data-id="${v.id}">Mark Visitor Out</button>` : `<button type="button" class="btn-blue" id="sheet-close">Close</button>`}
         </div>

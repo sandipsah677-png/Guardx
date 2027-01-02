@@ -272,10 +272,10 @@ async function loadData() {
       supabase.from('gates').select('*').eq('society_id', sid).eq('is_active', true),
       supabase.from('blocked_persons').select('*').eq('society_id', sid).order('created_at', { ascending: false })
     ]);
-    state.visitors = (vis.data && vis.data.length) ? vis.data : [...DEMO_VISITORS];
-    state.residents = (res.data && res.data.length) ? res.data : [...DEMO_RESIDENTS];
+    state.visitors = vis.data || [];
+    state.residents = res.data || [];
     state.gates = gat.data || [];
-    state.blocked = (blk.data && blk.data.length) ? blk.data : [...DEMO_BLOCKED];
+    state.blocked = blk.data || [];
   } catch {
     state.visitors = state.visitors.length ? state.visitors : [...DEMO_VISITORS];
     state.residents = state.residents.length ? state.residents : [...DEMO_RESIDENTS];
@@ -500,6 +500,14 @@ function renderNewEntryScreen() {
             </select>
           </div>
           <div class="field-chevron">${svgIcons.chevronDown}</div>
+        </div>
+
+        <div class="field-card">
+          <div class="field-icon">${svgIcons.personFilled}</div>
+          <div class="field-content">
+            <label class="field-label" for="entry-purpose">Purpose</label>
+            <input class="field-input" id="entry-purpose" name="purpose" placeholder="Parcel Delivery / Family Visit" value="">
+          </div>
         </div>
 
         <div class="entry-submit-wrap">
@@ -1183,7 +1191,7 @@ function bindEvents() {
       category,
       block_name: resObj?.block_name || 'A Block',
       flat_number: resObj?.flat_number || '101',
-      purpose: purposeMap[category] || 'Visit',
+      purpose: String(fd.get('purpose') || '').trim() || purposeMap[category] || 'Visit',
       photo_url: state.capturedPhoto || null,
       status: 'Inside',
       entry_time: new Date().toISOString(),
@@ -1197,14 +1205,35 @@ function bindEvents() {
         const { data, error } = await supabase.from('visitors').insert(insertPayload).select().single();
         if (!error && data) {
           created = data;
-          await supabase.from('notifications').insert({
-            society_id: state.user.society_id,
-            target_role: 'resident',
-            target_user_id: insertPayload.resident_id,
-            title: `New Visitor at ${insertPayload.block_name}`,
-            message: `${visitor_name} (${category}) entered for ${insertPayload.block_name} - ${insertPayload.flat_number}.`,
-            type: category === 'Delivery Boy' ? 'delivery' : 'visitor'
-          });
+          const flatTxt = `${insertPayload.block_name} - ${insertPayload.flat_number}`;
+          const notifType = category === 'Delivery Boy' ? 'delivery' : 'visitor';
+          const guardName = state.user?.full_name || 'Security Guard';
+          await supabase.from('notifications').insert([
+            {
+              society_id: state.user.society_id,
+              target_role: 'resident',
+              target_user_id: insertPayload.resident_id,
+              title: `New Visitor at ${insertPayload.block_name}`,
+              message: `${visitor_name} (${category}) logged by ${guardName} for ${flatTxt} · ${insertPayload.purpose}.`,
+              type: notifType
+            },
+            {
+              society_id: state.user.society_id,
+              target_role: 'incharge',
+              target_user_id: null,
+              title: `New Visitor Entry — ${flatTxt}`,
+              message: `${visitor_name} (${category}) entered via ${guardName} for ${flatTxt}.`,
+              type: notifType
+            },
+            {
+              society_id: state.user.society_id,
+              target_role: 'super_admin',
+              target_user_id: null,
+              title: `Visitor Entry (${state.user.society_name || 'Society'})`,
+              message: `${visitor_name} (${category}) logged for ${flatTxt}.`,
+              type: notifType
+            }
+          ]);
         }
       } catch { /* fallback to local state */ }
     }
@@ -1239,6 +1268,27 @@ function bindEvents() {
       }
       if (state.user?.society_id && !id.startsWith('demo-') && !id.startsWith('local-')) {
         await supabase.from('visitors').update({ status: v.status, exit_time: v.exit_time }).eq('id', id);
+        if (v.status === 'Out') {
+          const flatTxt = `${v.block_name || 'A Block'} - ${v.flat_number || '101'}`;
+          await supabase.from('notifications').insert([
+            {
+              society_id: state.user.society_id,
+              target_role: 'resident',
+              target_user_id: v.resident_id || null,
+              title: `Visitor Exit — ${v.visitor_name}`,
+              message: `${v.visitor_name} exited from ${flatTxt}.`,
+              type: 'exit'
+            },
+            {
+              society_id: state.user.society_id,
+              target_role: 'incharge',
+              target_user_id: null,
+              title: `Visitor Exit at ${v.block_name || 'Gate'}`,
+              message: `${v.visitor_name} (${flatTxt}) marked Out.`,
+              type: 'exit'
+            }
+          ]);
+        }
       }
       showToast(v?.status === 'Out' ? 'Visitor marked Out' : 'Visitor rejected', 'info');
       render();
