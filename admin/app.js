@@ -170,7 +170,7 @@ function renderDashboard() {
             ${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}
           </div>
         </div>
-        ${renderBarChart(trend, '#059669')}
+        ${renderBarChart(trend, '#3B2296')}
       </div>
 
       <div class="card">
@@ -360,7 +360,7 @@ function renderReports() {
           ${['Daily', 'Weekly', 'Monthly'].map(r => `<button class="tab-btn ${state.reportRange === r ? 'active' : ''}" data-range="${r}">${r}</button>`).join('')}
         </div>
       </div>
-      ${renderBarChart(trend, '#059669')}
+      ${renderBarChart(trend, '#3B2296')}
       <div class="kpi-grid" style="margin-top:20px;margin-bottom:16px">
         <div class="kpi-card"><div class="kpi-icon kpi-blue">${icon('users', 20)}</div><div><div class="kpi-label">Total Visitors</div><div class="kpi-value">${total}</div></div></div>
         <div class="kpi-card"><div class="kpi-icon kpi-green">${icon('home', 20)}</div><div><div class="kpi-label">In House</div><div class="kpi-value">${inHouse}</div></div></div>
