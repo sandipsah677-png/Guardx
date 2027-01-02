@@ -1,7 +1,7 @@
 import {
-  supabase, getSession, setSession, clearSession,
+  supabase, getSession, setSession, clearSession, applyUserTheme,
   loginUser, changeGuardxPassword,
-  showToast, escapeHtml, downloadCSV, playAlertBeep
+  showToast, escapeHtml, playAlertBeep
 } from '../shared/supabase-client.js';
 
 function formatTime(ts) {
@@ -14,10 +14,17 @@ function formatTime(ts) {
   return `${hours}:${mins} ${ampm}`;
 }
 
+function formatDateAndTime(ts) {
+  if (!ts) return 'Today, 2:15 PM';
+  const d = new Date(ts);
+  const isToday = d.toDateString() === new Date().toDateString();
+  const datePart = isToday ? 'Today' : d.toLocaleDateString([], { day: '2-digit', month: 'short' });
+  return `${datePart}, ${formatTime(ts)}`;
+}
+
 const ROLE = 'resident';
 const root = document.getElementById('app');
 
-// Deterministic realistic portrait fallback matching reference avatars
 const AVATAR_POOL = [
   '../guard/assets/avatar-rahul.jpg',
   '../guard/assets/avatar-vikash.jpg',
@@ -28,7 +35,7 @@ const AVATAR_POOL = [
 function getAvatarUrl(name, photoUrl) {
   if (photoUrl) return photoUrl;
   const n = (name || '').toLowerCase();
-  if (n.includes('pooja') || n.includes('priya') || n.includes('neha') || n.includes('anita') || n.includes('sunita') || n.includes('kavita')) {
+  if (n.includes('pooja') || n.includes('priya') || n.includes('neha') || n.includes('anita')) {
     return '../guard/assets/avatar-pooja.jpg';
   }
   if (n.includes('vikash') || n.includes('vikas')) return '../guard/assets/avatar-vikash.jpg';
@@ -39,73 +46,78 @@ function getAvatarUrl(name, photoUrl) {
   return AVATAR_POOL[sum % AVATAR_POOL.length];
 }
 
-// Fallback demo records used only if Supabase returns empty or is offline
 const DEMO_VISITORS = [
   {
     id: 'demo-1',
     visitor_name: 'Rahul Kumar',
     mobile: '9876543210',
     category: 'Delivery Boy',
+    delivery_company: 'Amazon',
     block_name: 'A Block',
     flat_number: '101',
     purpose: 'Parcel Delivery',
     status: 'Inside',
     entry_time: new Date(new Date().setHours(14, 15, 0, 0)).toISOString(),
-    qr_code: 'GX-RAHUL101',
     photo_url: '../guard/assets/avatar-rahul.jpg'
   },
   {
     id: 'demo-2',
     visitor_name: 'Vikash Singh',
     mobile: '9876543211',
-    category: 'Guest',
-    block_name: 'B Block',
-    flat_number: '202',
-    purpose: 'Family Visit',
+    category: 'Delivery Boy',
+    delivery_company: 'Flipkart',
+    block_name: 'A Block',
+    flat_number: '101',
+    purpose: 'Package Delivery',
     status: 'Inside',
-    entry_time: new Date(new Date().setHours(14, 20, 0, 0)).toISOString(),
-    qr_code: 'GX-VIKASH202',
+    entry_time: new Date(new Date().setHours(13, 50, 0, 0)).toISOString(),
     photo_url: '../guard/assets/avatar-vikash.jpg'
   },
   {
     id: 'demo-3',
-    visitor_name: 'Pooja Gupta',
-    mobile: '9876543212',
-    category: 'Guest',
-    block_name: 'C Block',
-    flat_number: '303',
-    purpose: 'Personal Visit',
-    status: 'Inside',
-    entry_time: new Date(new Date().setHours(14, 25, 0, 0)).toISOString(),
-    qr_code: 'GX-POOJA303',
-    photo_url: '../guard/assets/avatar-pooja.jpg'
+    visitor_name: 'Suresh Yadav',
+    mobile: '9876543213',
+    category: 'Delivery Boy',
+    delivery_company: 'Zomato',
+    block_name: 'A Block',
+    flat_number: '101',
+    purpose: 'Food Delivery',
+    status: 'Out',
+    entry_time: new Date(new Date().setHours(13, 20, 0, 0)).toISOString(),
+    photo_url: '../guard/assets/avatar-suresh.jpg'
   },
   {
     id: 'demo-4',
-    visitor_name: 'Suresh Yadav',
-    mobile: '9876543213',
-    category: 'Worker',
-    block_name: 'C Block',
-    flat_number: '303',
-    purpose: 'Maintenance',
+    visitor_name: 'Pooja Gupta',
+    mobile: '9876543212',
+    category: 'Guest',
+    block_name: 'A Block',
+    flat_number: '101',
+    purpose: 'Family Visit',
     status: 'Out',
-    entry_time: new Date(new Date().setHours(13, 20, 0, 0)).toISOString(),
-    exit_time: new Date(new Date().setHours(13, 55, 0, 0)).toISOString(),
-    qr_code: 'GX-SURESH303',
-    photo_url: '../guard/assets/avatar-suresh.jpg'
+    entry_time: new Date(new Date().setHours(12, 45, 0, 0)).toISOString(),
+    photo_url: '../guard/assets/avatar-pooja.jpg'
   }
 ];
 
-const DEMO_BLOCKED = [
-  { id: 'blk-1', full_name: 'Ramesh Mehta', mobile: '9876512345', reason: 'Unauthorized entry', status: 'Blocked' },
-  { id: 'blk-2', full_name: 'Ajay Kumar', mobile: '9876523210', reason: 'Verified clearance', status: 'Allowed' }
+const DEMO_DELIVERIES = [
+  { id: 'del-1', company: 'Amazon', visitor_name: 'Rahul Kumar', flat: 'A Block - 101', time: new Date(new Date().setHours(14, 15, 0, 0)).toISOString(), status: 'Delivered' },
+  { id: 'del-2', company: 'Flipkart', visitor_name: 'Vikash Singh', flat: 'A Block - 101', time: new Date(new Date().setHours(13, 50, 0, 0)).toISOString(), status: 'Delivered' },
+  { id: 'del-3', company: 'Zomato', visitor_name: 'Suresh Yadav', flat: 'A Block - 101', time: new Date(new Date().setHours(13, 20, 0, 0)).toISOString(), status: 'Pending' }
 ];
 
-const DEMO_FLATS = [
-  { id: 'res-1', full_name: 'Resident A-101', block_name: 'A Block', flat_number: '101' },
-  { id: 'res-2', full_name: 'Resident B-202', block_name: 'B Block', flat_number: '202' },
-  { id: 'res-3', full_name: 'Resident C-303', block_name: 'C Block', flat_number: '303' },
-  { id: 'res-4', full_name: 'Resident A-102', block_name: 'A Block', flat_number: '102' }
+const DEMO_NOTIFICATIONS = [
+  { id: 'n-1', type: 'visitor', title: 'New Visitor Alert', message: 'Rahul Kumar arrived at Main Gate for A Block - 101.', time: '2:15 PM', read: false, range: 'Daily' },
+  { id: 'n-2', type: 'delivery', title: 'Delivery Boy Alert', message: 'Amazon parcel delivery at gate for A Block - 101.', time: '1:50 PM', read: false, range: 'Daily' },
+  { id: 'n-3', type: 'exit', title: 'Visitor Exit Alert', message: 'Suresh Yadav exited from Main Gate.', time: '1:20 PM', read: true, range: 'Daily' },
+  { id: 'n-4', type: 'security', title: 'Security Alert', message: 'Main Gate night patrol check completed safely.', time: '11:30 AM', read: false, range: 'Daily' }
+];
+
+const LOCAL_SERVICES = [
+  { id: 'painter', name: 'Painter', contact: 'Raju Painter · 9811223344', tint: '#DCEBFF', color: '#1655C0' },
+  { id: 'plumber', name: 'Plumber', contact: 'Mohan Plumber · 9811223355', tint: '#D6F4DC', color: '#22A047' },
+  { id: 'electrician', name: 'Electrician', contact: 'Deepak Electric · 9811223366', tint: '#FDEBD2', color: '#E58319' },
+  { id: 'maid', name: 'Maid', contact: 'Sunita Devi · 9811223377', tint: '#E8E0FA', color: '#753AD4' }
 ];
 
 const state = {
@@ -113,108 +125,96 @@ const state = {
   screen: getSession(ROLE) ? 'dashboard' : 'login',
   prevScreen: 'dashboard',
   drawerOpen: false,
+  showPassword: false,
   selectedVisitorId: null,
-  reportRange: 'Daily',
-  search: '',
+  historySearch: '',
   showAllHistory: false,
-  capturedPhoto: null,
+  deliverySearch: '',
+  showAllDeliveries: false,
+  notifTab: 'Daily',
+  complaintPhoto: null,
+  profilePhotoDraft: null,
   language: 'English',
-  notificationsEnabled: true,
+  pushEnabled: true,
+  soundEnabled: true,
+  darkMode: false,
   visitors: [],
-  residents: [],
-  blocked: [],
+  deliveries: [],
   notifications: [],
   sheet: null
 };
 
+if (state.user?.settings) {
+  state.darkMode = !!state.user.settings.dark_mode;
+  state.soundEnabled = state.user.settings.sound_alert !== false;
+  state.pushEnabled = state.user.settings.push_notifications !== false;
+  applyUserTheme(state.user);
+}
+
 // ============================================================================
-// Pixel-Accurate SVG Icons matching Reference Design
+// Pixel-Accurate SVG Icons
 // ============================================================================
 const svgIcons = {
-  shieldLogo: `
-    <svg class="login-shield" viewBox="0 0 110 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  residentLogo: `
+    <svg class="login-shield" style="width:84px;height:90px;margin-bottom:10px" viewBox="0 0 110 120" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path d="M55 6L14 21V56C14 84 32 104 55 114C78 104 96 84 96 56V21L55 6Z" fill="#1749A8" stroke="#0F2D6B" stroke-width="3.5" stroke-linejoin="round"/>
       <path d="M55 13L21 25.5V56C21 79 36 96.5 55 105.5C74 96.5 89 79 89 56V25.5L55 13Z" fill="#3B82F6"/>
-      <path d="M23.5 72C29 88 41 99 55 105.5C69 99 81 88 86.5 72L55 86L23.5 72Z" fill="#153E90"/>
-      <path d="M29 83C31 70 40 64 55 64C70 64 79 70 81 83C74 92 65 99 55 104C45 99 36 92 29 83Z" fill="#0F295E"/>
-      <path d="M47 64L55 77L63 64H47Z" fill="#FFFFFF"/>
-      <path d="M52.5 67L55 84L57.5 67H52.5Z" fill="#1D4ED8"/>
-      <rect x="49.5" y="56" width="11" height="10" rx="4" fill="#F2B892"/>
-      <path d="M40 43C40 35 46.5 31 55 31C63.5 31 70 35 70 43V47C70 55.5 63.5 61 55 61C46.5 61 40 55.5 40 47V43Z" fill="#F7C5A0"/>
-      <circle cx="39.5" cy="46.5" r="3.2" fill="#F2B892"/>
-      <circle cx="70.5" cy="46.5" r="3.2" fill="#F2B892"/>
-      <circle cx="49" cy="46" r="1.8" fill="#1E293B"/>
-      <circle cx="61" cy="46" r="1.8" fill="#1E293B"/>
-      <path d="M51 54.5C53 56 57 56 59 54.5" stroke="#8C5A3C" stroke-width="1.6" stroke-linecap="round"/>
-      <path d="M36 36C36 27 44 22 55 22C66 22 74 27 74 36L71 39H39L36 36Z" fill="#13347A" stroke="#0B2152" stroke-width="1.5"/>
-      <path d="M38 37.5C44 34.5 66 34.5 72 37.5C68 41.5 42 41.5 38 37.5Z" fill="#0B1F4A"/>
-      <circle cx="55" cy="29.5" r="3.6" fill="#FBBF24" stroke="#B45309" stroke-width="1"/>
+      <path d="M55 32L31 52H37V78H73V52H79L55 32Z" fill="#FFFFFF"/>
+      <rect x="48" y="61" width="14" height="17" rx="2" fill="#1655C0"/>
+      <rect x="42" y="51" width="8" height="7" rx="1.5" fill="#93C5FD"/>
+      <rect x="60" y="51" width="8" height="7" rx="1.5" fill="#93C5FD"/>
     </svg>
   `,
   menu: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`,
   back: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`,
   arrowRight: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/></svg>`,
-  bellFilled: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>`,
-  refresh: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
-  usersBlue: `<svg width="30" height="30" viewBox="0 0 24 24" fill="#1558C8"><circle cx="12" cy="7.5" r="3.2"/><path d="M6.5 18.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5v.5h-11v-.5Z"/><circle cx="5.5" cy="9.5" r="2.2"/><path d="M1.5 18.5c0-2.2 1.7-3.6 4-3.6.6 0 1.2.1 1.7.3-.9 1-1.4 2.1-1.4 3.3v.5H1.5v-.5Z"/><circle cx="18.5" cy="9.5" r="2.2"/><path d="M22.5 18.5c0-2.2-1.7-3.6-4-3.6-.6 0-1.2.1-1.7.3.9 1 1.4 2.1 1.4 3.3v.5h4.3v-.5Z"/></svg>`,
-  usersWhite: `<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5H3Z"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.2 14.3c.6-.2 1.2-.3 1.8-.3 2.5 0 4.5 1.5 4.5 4v1h-5.3c0-1.9-.4-3.4-1-4.7Z"/></svg>`,
-  checkCircleGreen: `<svg width="30" height="30" viewBox="0 0 24 24" fill="#22A047"><circle cx="12" cy="12" r="10"/><path d="M8 12.4l2.6 2.6L16.2 9.4" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  exitAmber: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#E58319" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>`,
-  clockPurple: `<svg width="29" height="29" viewBox="0 0 24 24" fill="#753AD4"><circle cx="12" cy="12" r="10"/><path d="M12 7v5.2l3.2 2" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  plusCircleGreen: `<svg width="29" height="29" viewBox="0 0 24 24" fill="#22A047"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/></svg>`,
-  listBlue: `<svg width="28" height="28" viewBox="0 0 24 24" fill="#1558C8"><rect x="3" y="5" width="3.5" height="3.5" rx="0.8"/><rect x="8.5" y="5.5" width="12.5" height="2.6" rx="1.2"/><rect x="3" y="10.5" width="3.5" height="3.5" rx="0.8"/><rect x="8.5" y="11" width="12.5" height="2.6" rx="1.2"/><rect x="3" y="16" width="3.5" height="3.5" rx="0.8"/><rect x="8.5" y="16.5" width="12.5" height="2.6" rx="1.2"/></svg>`,
-  homeNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3L3 10.5V21h6.5v-6h5v6H21V10.5L12 3Z"/></svg>`,
-  reportsNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="12" width="4" height="8" rx="1"/><rect x="10" y="6" width="4" height="14" rx="1"/><rect x="16" y="10" width="4" height="10" rx="1"/></svg>`,
-  settingsNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.58.23-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.03.31-.05.62-.05.94s.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.13-.55 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/></svg>`,
-  cameraBlue: `<svg width="38" height="38" viewBox="0 0 24 24" fill="#1655C0"><path d="M9 3L7.17 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.17L15 3H9Zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-2.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z"/></svg>`,
-  personFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 20c0-3.8 3.4-6.5 7.5-6.5s7.5 2.7 7.5 6.5v1h-15v-1Z"/></svg>`,
-  phoneFilled: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2Z"/></svg>`,
+  bellFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>`,
+  eyeOpen: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+  eyeOff: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.9 10.9 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`,
+  phoneFilled: `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2Z"/></svg>`,
+  lockFilled: `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="16" r="1.4" fill="#FFFFFF"/></svg>`,
+  personFilled: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 20c0-3.8 3.4-6.5 7.5-6.5s7.5 2.7 7.5 6.5v1h-15v-1Z"/></svg>`,
   groupFilled: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5H3Z"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.2 14.3c.6-.2 1.2-.3 1.8-.3 2.5 0 4.5 1.5 4.5 4v1h-5.3c0-1.9-.4-3.4-1-4.7Z"/></svg>`,
   houseFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3L3 10.5V21h6.5v-6h5v6H21V10.5L12 3Z"/></svg>`,
-  clockFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3.2 2" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/></svg>`,
+  clockFilled: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3.2 2" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/></svg>`,
+  usersBlue: `<svg width="28" height="28" viewBox="0 0 24 24" fill="#1558C8"><circle cx="12" cy="7.5" r="3.2"/><path d="M6.5 18.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5v.5h-11v-.5Z"/><circle cx="5.5" cy="9.5" r="2.2"/><path d="M1.5 18.5c0-2.2 1.7-3.6 4-3.6.6 0 1.2.1 1.7.3-.9 1-1.4 2.1-1.4 3.3v.5H1.5v-.5Z"/><circle cx="18.5" cy="9.5" r="2.2"/><path d="M22.5 18.5c0-2.2-1.7-3.6-4-3.6-.6 0-1.2.1-1.7.3.9 1 1.4 2.1 1.4 3.3v.5h4.3v-.5Z"/></svg>`,
+  historyGreen: `<svg width="27" height="27" viewBox="0 0 24 24" fill="#22A047"><circle cx="12" cy="12" r="10"/><path d="M12 7v5.2l3.2 2" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round"/></svg>`,
+  deliveryAmber: `<svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="#E58319" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`,
+  complaintPurple: `<svg width="27" height="27" viewBox="0 0 24 24" fill="#753AD4"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Zm-7 10h-2V6h2v6Zm0 3h-2v-2h2v2Z"/></svg>`,
+  painter: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="3" y="3" width="14" height="6" rx="2"/><path d="M17 6h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-7v3"/><rect x="10" y="15" width="4" height="6" rx="1"/></svg>`,
+  plumber: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4l-5.6 5.6a1.5 1.5 0 0 0 2.1 2.1l5.6-5.6a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-2.1 2.3-2.3Z"/></svg>`,
+  electrician: `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8Z"/></svg>`,
+  maid: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg>`,
+  camera: `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M9 3L7.17 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.17L15 3H9Zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-2.2a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z"/></svg>`,
+  cameraSm: `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M9 3L7.17 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.17L15 3H9Zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10Z"/></svg>`,
+  search: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`,
+  checkSm: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  checkCircle: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
   chevronDown: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`,
   chevronRight: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`,
-  checkSm: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
-  xSm: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
-  search: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>`,
-  download: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
-  blockRed: `<svg width="18" height="18" viewBox="0 0 24 24" fill="#DC2626"><circle cx="12" cy="12" r="10"/><path d="M7.5 7.5l9 9" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/></svg>`,
-  allowGreen: `<svg width="18" height="18" viewBox="0 0 24 24" fill="#22A047"><circle cx="12" cy="12" r="10"/><path d="M8 12.4l2.5 2.5 5.5-5.5" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  infoBlue: `<svg width="32" height="32" viewBox="0 0 24 24" fill="#1655C0"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
-  infoSm: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
-  lockFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M7.5 11V7.5a4.5 4.5 0 0 1 9 0V11" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="16" r="1.4" fill="#FFFFFF"/></svg>`,
-  globeFilled: `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9.5" fill="currentColor" fill-opacity="0.14"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><line x1="2.8" y1="9.2" x2="21.2" y2="9.2"/><line x1="2.8" y1="14.8" x2="21.2" y2="14.8"/></svg>`,
-  powerRed: `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><path d="M12 6.8v4.8" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/><path d="M8.8 8.8a4.6 4.6 0 1 0 6.4 0" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/></svg>`,
-  qrGraphic: `<svg width="176" height="176" viewBox="0 0 21 21" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">
-    <rect width="21" height="21" fill="#FFFFFF"/>
-    <path d="M0 0h7v7H0V0zm1 1v5h5V1H1zm1 1h3v3H2V2z" fill="#111827"/>
-    <path d="M14 0h7v7h-7V0zm1 1v5h5V1h-5zm1 1h3v3h-3V2z" fill="#111827"/>
-    <path d="M0 14h7v7H0v-7zm1 1v5h5v-5H1zm1 1h3v3H2v-3z" fill="#111827"/>
-    <rect x="8" y="0" width="1" height="2" fill="#111827"/><rect x="10" y="0" width="2" height="1" fill="#111827"/>
-    <rect x="9" y="2" width="3" height="1" fill="#111827"/><rect x="8" y="4" width="2" height="2" fill="#111827"/>
-    <rect x="11" y="4" width="2" height="1" fill="#111827"/><rect x="10" y="6" width="3" height="1" fill="#111827"/>
-    <rect x="0" y="8" width="2" height="1" fill="#111827"/><rect x="3" y="8" width="2" height="2" fill="#111827"/>
-    <rect x="6" y="8" width="3" height="1" fill="#111827"/><rect x="10" y="8" width="2" height="2" fill="#111827"/>
-    <rect x="13" y="8" width="3" height="1" fill="#111827"/><rect x="17" y="8" width="2" height="2" fill="#111827"/>
-    <rect x="20" y="8" width="1" height="3" fill="#111827"/><rect x="1" y="10" width="2" height="2" fill="#111827"/>
-    <rect x="4" y="11" width="3" height="1" fill="#111827"/><rect x="8" y="10" width="2" height="3" fill="#111827"/>
-    <rect x="11" y="11" width="3" height="2" fill="#111827"/><rect x="15" y="10" width="2" height="2" fill="#111827"/>
-    <rect x="18" y="11" width="2" height="2" fill="#111827"/><rect x="0" y="12" width="3" height="1" fill="#111827"/>
-    <rect x="5" y="12" width="2" height="1" fill="#111827"/><rect x="9" y="13" width="2" height="2" fill="#111827"/>
-    <rect x="13" y="13" width="2" height="2" fill="#111827"/><rect x="16" y="13" width="3" height="1" fill="#111827"/>
-    <rect x="8" y="15" width="3" height="1" fill="#111827"/><rect x="12" y="15" width="2" height="3" fill="#111827"/>
-    <rect x="15" y="15" width="2" height="2" fill="#111827"/><rect x="18" y="15" width="3" height="2" fill="#111827"/>
-    <rect x="9" y="17" width="2" height="2" fill="#111827"/><rect x="14" y="18" width="3" height="1" fill="#111827"/>
-    <rect x="18" y="18" width="2" height="3" fill="#111827"/><rect x="8" y="19" width="2" height="2" fill="#111827"/>
-    <rect x="11" y="19" width="3" height="2" fill="#111827"/><rect x="15" y="20" width="2" height="1" fill="#111827"/>
-  </svg>`
+  globeFilled: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9.5" fill="currentColor" fill-opacity="0.14"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><line x1="2.8" y1="9.2" x2="21.2" y2="9.2"/><line x1="2.8" y1="14.8" x2="21.2" y2="14.8"/></svg>`,
+  infoSm: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="8" r="1.3" fill="#FFFFFF"/><rect x="10.9" y="10.8" width="2.2" height="6.2" rx="1.1" fill="#FFFFFF"/></svg>`,
+  volume: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02Z"/></svg>`,
+  moon: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>`,
+  powerRed: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><path d="M12 6.8v4.8" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/><path d="M8.8 8.8a4.6 4.6 0 1 0 6.4 0" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/></svg>`,
+  homeNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3L3 10.5V21h6.5v-6h5v6H21V10.5L12 3Z"/></svg>`,
+  settingsNav: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.58.23-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.03.31-.05.62-.05.94s.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.23 1.13-.55 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/></svg>`
 };
+
+function renderCompanyLogo(company) {
+  const c = (company || '').toLowerCase();
+  if (c.includes('amazon')) {
+    return `<div class="delivery-logo amazon"><svg width="32" height="32" viewBox="0 0 36 36"><text x="18" y="19" text-anchor="middle" font-size="14" font-weight="800" fill="#111827" font-family="Inter,sans-serif">a</text><path d="M8 23c6 4 14 4 20 0" fill="none" stroke="#FF9900" stroke-width="2.6" stroke-linecap="round"/><path d="M25 21.5l3.5 1.2-1.2 3.3" fill="none" stroke="#FF9900" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
+  }
+  if (c.includes('flipkart')) {
+    return `<div class="delivery-logo flipkart"><svg width="30" height="30" viewBox="0 0 36 36"><rect x="4" y="4" width="28" height="28" rx="7" fill="#2874F0"/><text x="18" y="24" text-anchor="middle" font-size="18" font-weight="800" font-style="italic" fill="#FFE500" font-family="Inter,sans-serif">f</text></svg></div>`;
+  }
+  return `<div class="delivery-logo zomato"><svg width="32" height="32" viewBox="0 0 36 36"><rect x="3" y="6" width="30" height="24" rx="6" fill="#E23744"/><text x="18" y="22" text-anchor="middle" font-size="9.5" font-weight="800" fill="#FFFFFF" font-family="Inter,sans-serif">zomato</text></svg></div>`;
+}
 
 function navigate(screen, opts = {}) {
   if (opts.visitorId) state.selectedVisitorId = opts.visitorId;
-  if (state.screen !== screen) {
-    state.prevScreen = state.screen;
-  }
+  if (state.screen !== screen) state.prevScreen = state.screen;
   state.screen = screen;
   state.drawerOpen = false;
   state.sheet = null;
@@ -223,7 +223,7 @@ function navigate(screen, opts = {}) {
 }
 
 function goBack() {
-  if (state.screen === 'visitor_details' && ['live', 'history', 'dashboard'].includes(state.prevScreen)) {
+  if (state.screen === 'visitor_details' && ['visitor_history', 'live_alert', 'dashboard'].includes(state.prevScreen)) {
     navigate(state.prevScreen);
   } else {
     navigate('dashboard');
@@ -233,36 +233,50 @@ function goBack() {
 async function loadData() {
   if (!state.user?.society_id) {
     state.visitors = [...DEMO_VISITORS];
-    state.residents = [...DEMO_FLATS];
-    state.blocked = [...DEMO_BLOCKED];
+    state.deliveries = [...DEMO_DELIVERIES];
+    state.notifications = [...DEMO_NOTIFICATIONS];
     render();
     return;
   }
   try {
     const sid = state.user.society_id;
-    const [vis, blk, ntf] = await Promise.all([
-      supabase.from('visitors').select('*').eq('resident_id', state.user.id).order('entry_time', { ascending: false }).limit(200),
-      supabase.from('blocked_persons').select('*').eq('society_id', sid).order('created_at', { ascending: false }),
+    const [vis, ntf] = await Promise.all([
+      supabase.from('visitors').select('*').eq('resident_id', state.user.id).order('entry_time', { ascending: false }).limit(100),
       supabase.from('notifications').select('*')
         .or(`target_user_id.eq.${state.user.id},and(society_id.eq.${sid},target_role.in.(all,resident),target_user_id.is.null)`)
-        .order('created_at', { ascending: false }).limit(30)
+        .order('created_at', { ascending: false }).limit(50)
     ]);
     state.visitors = (vis.data && vis.data.length) ? vis.data : [...DEMO_VISITORS];
-    state.blocked = (blk.data && blk.data.length) ? blk.data : [...DEMO_BLOCKED];
-    state.notifications = ntf.data || [];
-    state.residents = [
-      {
-        id: state.user.id,
-        full_name: state.user.full_name,
-        block_name: state.user.block_name || 'A Block',
-        flat_number: state.user.flat_number || '101'
-      },
-      ...DEMO_FLATS.filter(f => !(f.block_name === state.user.block_name && f.flat_number === state.user.flat_number))
-    ];
+
+    const liveDeliveries = state.visitors
+      .filter(v => v.category === 'Delivery Boy' || v.delivery_company)
+      .map(v => ({
+        id: v.id,
+        company: v.delivery_company || 'Amazon',
+        visitor_name: v.visitor_name,
+        flat: `${v.block_name || 'A Block'} - ${v.flat_number || '101'}`,
+        time: v.entry_time,
+        status: v.status === 'Out' ? 'Delivered' : 'Pending'
+      }));
+    state.deliveries = liveDeliveries.length >= 3 ? liveDeliveries : [...liveDeliveries, ...DEMO_DELIVERIES.slice(liveDeliveries.length)];
+
+    if (ntf.data && ntf.data.length) {
+      state.notifications = ntf.data.map(n => ({
+        id: n.id,
+        type: n.type || 'visitor',
+        title: n.title || 'New Visitor Alert',
+        message: n.message || '',
+        time: formatTime(n.created_at),
+        read: !!n.is_read,
+        range: 'Daily'
+      }));
+    } else {
+      state.notifications = [...DEMO_NOTIFICATIONS];
+    }
   } catch {
     state.visitors = state.visitors.length ? state.visitors : [...DEMO_VISITORS];
-    state.residents = state.residents.length ? state.residents : [...DEMO_FLATS];
-    state.blocked = state.blocked.length ? state.blocked : [...DEMO_BLOCKED];
+    state.deliveries = state.deliveries.length ? state.deliveries : [...DEMO_DELIVERIES];
+    state.notifications = state.notifications.length ? state.notifications : [...DEMO_NOTIFICATIONS];
   }
   render();
 }
@@ -276,118 +290,135 @@ function setupRealtime() {
       .channel('guardx-resident-live')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'visitors' }, (payload) => {
         if (payload.new.resident_id === state.user?.id) {
-          if (state.notificationsEnabled) {
-            playAlertBeep();
-            showToast(`New Visitor: ${payload.new.visitor_name}`, 'info');
-          }
+          if (state.soundEnabled) playAlertBeep();
+          state.selectedVisitorId = payload.new.id;
+          showToast(`New Visitor Alert: ${payload.new.visitor_name}`, 'info');
           loadData();
         }
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'visitors' }, (payload) => {
         if (payload.new.resident_id === state.user?.id) loadData();
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_persons' }, () => loadData())
       .subscribe();
-  } catch { /* ignore offline realtime */ }
+  } catch { /* ignore offline */ }
 }
 
 // ============================================================================
-// SCREEN 1: Login
+// SCREEN 1 – Resident Login
 // ============================================================================
 function renderLoginScreen() {
   return `
     <div class="login-screen">
-      <div class="login-top">
-        ${svgIcons.shieldLogo}
-        <h1 class="login-title">Security Guard</h1>
-        <p class="login-subtitle">Login to Continue</p>
-        <button type="button" class="btn-pill-blue" id="btn-login-primary">
-          <span>Login</span>
-          <span class="arrow-right-abs">${svgIcons.arrowRight}</span>
-        </button>
-        <div class="login-signup-row">
-          Don't have an account? <button type="button" class="login-signup-link" id="btn-open-signup">Sign Up</button>
+      <div class="res-login-top">
+        ${svgIcons.residentLogo}
+        <h1 class="login-title" style="font-size:24px">Society Resident</h1>
+        <p class="login-subtitle" style="margin-bottom:14px">Login to Continue</p>
+
+        <form class="res-login-form" id="resident-login-form">
+          <div class="res-input-group">
+            <span style="color:var(--blue-accent);display:flex">${svgIcons.phoneFilled}</span>
+            <input name="identifier" type="tel" placeholder="Mobile Number" value="9876543210" required>
+          </div>
+          <div class="res-input-group">
+            <span style="color:var(--blue-accent);display:flex">${svgIcons.lockFilled}</span>
+            <input name="password" id="login-pw-input" type="${state.showPassword ? 'text' : 'password'}" placeholder="Password" value="123456" required>
+            <button type="button" class="res-eye-btn" id="btn-toggle-pw" aria-label="Toggle password">
+              ${state.showPassword ? svgIcons.eyeOff : svgIcons.eyeOpen}
+            </button>
+          </div>
+          <button type="submit" class="btn-pill-blue" style="margin-top:6px">
+            <span>Login</span>
+            <span class="arrow-right-abs">${svgIcons.arrowRight}</span>
+          </button>
+        </form>
+
+        <div class="res-forgot-row">
+          <button type="button" class="login-signup-link" id="btn-forgot-pw">Forgot Password?</button>
         </div>
       </div>
-      <div class="login-hero-wrap">
-        <img src="../guard/assets/login-hero.jpg" alt="Security Guard on Duty" class="login-hero-img">
+
+      <div class="res-login-hero">
+        <img src="./assets/society-building.jpg" alt="Society Building">
       </div>
     </div>
   `;
 }
 
 // ============================================================================
-// SCREEN 2: Dashboard
+// SCREEN 2 – Dashboard
 // ============================================================================
 function renderDashboardScreen() {
-  const todayStr = new Date().toDateString();
-  const todayCount = state.visitors.filter(v => new Date(v.entry_time).toDateString() === todayStr).length || state.visitors.length;
-  const insideCount = state.visitors.filter(v => v.status === 'Inside').length;
-  const exitCount = state.visitors.filter(v => v.status === 'Out').length;
-  const pendingCount = state.visitors.filter(v => v.status === 'Pending').length;
-
-  const pad2 = n => (n < 10 ? `0${n}` : String(n));
-  const userName = state.user?.full_name || 'Rahul Kumar';
-  const roleSubtitle = state.user?.flat_number
-    ? `${state.user.block_name || 'A Block'} - ${state.user.flat_number}`
-    : 'Security Guard';
+  const flatLabel = `${state.user?.block_name || 'A Block'} - ${state.user?.flat_number || '101'}`;
+  const liveCount = state.visitors.filter(v => v.status === 'Inside').length;
+  const recent = state.visitors.slice(0, 2);
 
   return `
     <header class="app-header">
       <button class="header-btn" id="btn-menu" aria-label="Menu">${svgIcons.menu}</button>
-      <div class="header-title">Security Guard</div>
-      <button class="header-btn header-btn-right" id="btn-bell" aria-label="Notifications">${svgIcons.bellFilled}</button>
+      <div class="header-title">Resident Home</div>
+      <button class="header-btn header-btn-right" data-go="notifications" aria-label="Notifications">${svgIcons.bellFilled}</button>
     </header>
 
-    <main class="dashboard-body">
-      <div class="guard-profile-card">
-        <img src="${getAvatarUrl(userName, state.user?.photo_url)}" alt="${escapeHtml(userName)}" class="guard-avatar">
-        <div>
-          <div class="guard-profile-name">${escapeHtml(userName)}</div>
-          <div class="guard-profile-role">${escapeHtml(roleSubtitle)}</div>
-          <div class="guard-status-row">
-            <span class="status-dot-green"></span>
-            <span class="status-pill-active">Active</span>
+    <main class="dashboard-body" style="padding-bottom:14px">
+      <div class="flat-card">
+        <div class="flat-card-left">
+          <div class="flat-icon-circle">${svgIcons.houseFilled}</div>
+          <div>
+            <div class="flat-card-sub">My Flat</div>
+            <div class="flat-card-title">${escapeHtml(flatLabel)}</div>
           </div>
         </div>
+        <button type="button" class="status-pill-active" style="border:none;cursor:pointer" data-go="live_alert">● ${liveCount} Live</button>
       </div>
 
-      <div class="kpi-grid-2x2">
-        <button type="button" class="kpi-tile tile-blue" data-go="history">
+      <div class="kpi-grid-2x2" style="margin-bottom:14px">
+        <button type="button" class="kpi-tile tile-blue" data-go="live_alert" style="padding:14px 10px">
           <div class="kpi-tile-icon">${svgIcons.usersBlue}</div>
-          <div class="kpi-tile-label">Today<br>Visitors</div>
-          <div class="kpi-tile-num">${todayCount}</div>
+          <div class="kpi-tile-label" style="font-weight:700">Live Visitors</div>
         </button>
 
-        <button type="button" class="kpi-tile tile-green" data-go="live">
-          <div class="kpi-tile-icon">${svgIcons.checkCircleGreen}</div>
-          <div class="kpi-tile-label">Inside<br>Now</div>
-          <div class="kpi-tile-num">${pad2(insideCount)}</div>
+        <button type="button" class="kpi-tile tile-green" data-go="visitor_history" style="padding:14px 10px">
+          <div class="kpi-tile-icon">${svgIcons.historyGreen}</div>
+          <div class="kpi-tile-label" style="font-weight:700">Visitor History</div>
         </button>
 
-        <button type="button" class="kpi-tile tile-amber" data-go="history">
-          <div class="kpi-tile-icon">${svgIcons.exitAmber}</div>
-          <div class="kpi-tile-label">Today<br>Exit</div>
-          <div class="kpi-tile-num">${exitCount}</div>
+        <button type="button" class="kpi-tile tile-amber" data-go="deliveries" style="padding:14px 10px">
+          <div class="kpi-tile-icon">${svgIcons.deliveryAmber}</div>
+          <div class="kpi-tile-label" style="font-weight:700">Delivery History</div>
         </button>
 
-        <button type="button" class="kpi-tile tile-purple" id="btn-kpi-pending">
-          <div class="kpi-tile-icon">${svgIcons.clockPurple}</div>
-          <div class="kpi-tile-label">Pending<br>Approval</div>
-          <div class="kpi-tile-num">${pad2(pendingCount)}</div>
+        <button type="button" class="kpi-tile tile-purple" data-go="complaint" style="padding:14px 10px">
+          <div class="kpi-tile-icon">${svgIcons.complaintPurple}</div>
+          <div class="kpi-tile-label" style="font-weight:700">Raise Complaint</div>
         </button>
       </div>
 
-      <div class="section-heading">Quick Actions</div>
-      <div class="quick-actions-grid">
-        <button type="button" class="qa-tile qa-green" data-go="new_entry">
-          ${svgIcons.plusCircleGreen}
-          <span class="qa-tile-label">New Entry</span>
-        </button>
-        <button type="button" class="qa-tile qa-blue" data-go="history">
-          ${svgIcons.listBlue}
-          <span class="qa-tile-label">Visitor<br>History</span>
-        </button>
+      <div class="section-heading" style="font-size:15px;margin-bottom:8px">Local Services</div>
+      <div class="local-services-grid">
+        ${LOCAL_SERVICES.map(s => `
+          <button type="button" class="local-service-tile" data-service="${s.id}">
+            <span class="local-service-icon" style="background:${s.tint};color:${s.color}">${svgIcons[s.id]}</span>
+            <span class="local-service-label">${s.name}</span>
+          </button>
+        `).join('')}
+      </div>
+
+      <div class="quick-view-head">
+        <div class="section-heading" style="font-size:15px;margin:0">Quick View</div>
+        <button type="button" class="link-btn-blue" data-go="visitor_history">All Visitors →</button>
+      </div>
+
+      <div class="visitor-list">
+        ${recent.map(v => `
+          <button type="button" class="visitor-row" style="padding:9px 2px" data-open-visitor="${v.id}">
+            <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="${escapeHtml(v.visitor_name)}" class="visitor-row-avatar" style="width:44px;height:44px">
+            <div class="visitor-row-info">
+              <div class="visitor-row-name" style="font-size:14px">${escapeHtml(v.visitor_name)}</div>
+              <div class="visitor-row-time">${escapeHtml(v.category)} · ${formatTime(v.entry_time)}</div>
+            </div>
+            <span class="status-circle ${v.status === 'Inside' ? 'in' : 'out'}">${v.status === 'Inside' ? 'In' : 'Out'}</span>
+          </button>
+        `).join('')}
       </div>
     </main>
 
@@ -396,9 +427,9 @@ function renderDashboardScreen() {
         ${svgIcons.homeNav}
         <span>Home</span>
       </button>
-      <button type="button" class="bnav-btn" data-go="reports">
-        ${svgIcons.reportsNav}
-        <span>Reports</span>
+      <button type="button" class="bnav-btn" data-go="notifications">
+        ${svgIcons.bellFilled}
+        <span>Notifications</span>
       </button>
       <button type="button" class="bnav-btn" data-go="settings">
         ${svgIcons.settingsNav}
@@ -409,96 +440,57 @@ function renderDashboardScreen() {
 }
 
 // ============================================================================
-// SCREEN 3: New Visitor Entry
+// SCREEN 3 – Live Visitor Alert
 // ============================================================================
-function renderNewEntryScreen() {
-  const flatOptions = (state.residents.length ? state.residents : DEMO_FLATS)
-    .map(r => `<option value="${r.id}">${escapeHtml(r.block_name)} - ${escapeHtml(r.flat_number)}</option>`)
-    .join('');
+function renderLiveAlertScreen() {
+  const v = state.visitors.find(x => x.status === 'Pending')
+    || state.visitors.find(x => x.status === 'Inside')
+    || state.visitors[0]
+    || DEMO_VISITORS[0];
 
   return `
     <header class="app-header">
       <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
-      <div class="header-title">New Visitor Entry</div>
+      <div class="header-title">Live Visitor Alert</div>
       <div></div>
     </header>
 
-    <main class="entry-body">
-      <div class="photo-capture-wrap">
-        <button type="button" class="photo-circle-btn" id="btn-capture-photo" aria-label="Capture Photo">
-          ${state.capturedPhoto
-            ? `<img src="${state.capturedPhoto}" alt="Captured Visitor">`
-            : svgIcons.cameraBlue}
-        </button>
-        <input type="file" id="entry-photo-input" accept="image/*" capture="user" style="display:none">
-        <span class="photo-capture-label" id="lbl-capture-photo">Capture Photo</span>
+    <div class="alert-banner-red">
+      ${svgIcons.bellFilled}
+      <span>New Visitor Alert</span>
+    </div>
+
+    <main class="alert-body">
+      <div class="alert-photo-ring">
+        <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="${escapeHtml(v.visitor_name)}">
       </div>
 
-      <form class="entry-form" id="new-entry-form">
-        <div class="field-card">
-          <div class="field-icon">${svgIcons.personFilled}</div>
-          <div class="field-content">
-            <label class="field-label" for="entry-name">Name</label>
-            <input class="field-input" id="entry-name" name="visitor_name" required placeholder="Rahul Kumar" value="">
-          </div>
-        </div>
+      <div class="alert-visitor-name">${escapeHtml(v.visitor_name)}</div>
+      <div class="alert-category-pill">${escapeHtml(v.category || 'Delivery Boy')}</div>
 
-        <div class="field-card">
-          <div class="field-icon">${svgIcons.phoneFilled}</div>
-          <div class="field-content">
-            <label class="field-label" for="entry-mobile">Mobile</label>
-            <input class="field-input" id="entry-mobile" name="mobile" type="tel" required placeholder="9876543210" value="">
-          </div>
-        </div>
+      <div class="alert-time-card">
+        <span style="color:var(--blue-accent);display:flex">${svgIcons.clockFilled}</span>
+        <span>Entry Time: <strong>${formatTime(v.entry_time)}</strong></span>
+      </div>
 
-        <div class="block-alert-banner" id="entry-block-alert"></div>
-
-        <div class="field-card">
-          <div class="field-icon">${svgIcons.groupFilled}</div>
-          <div class="field-content">
-            <label class="field-label" for="entry-category">Category</label>
-            <select class="field-select" id="entry-category" name="category">
-              <option value="Delivery Boy">Delivery Boy</option>
-              <option value="Guest">Guest</option>
-              <option value="Worker">Worker</option>
-              <option value="Maid">Maid</option>
-              <option value="Cab">Cab</option>
-              <option value="Staff">Staff</option>
-            </select>
-          </div>
-          <div class="field-chevron">${svgIcons.chevronDown}</div>
-        </div>
-
-        <div class="field-card">
-          <div class="field-icon">${svgIcons.houseFilled}</div>
-          <div class="field-content">
-            <label class="field-label" for="entry-flat">Flat / Room</label>
-            <select class="field-select" id="entry-flat" name="resident_id">
-              ${flatOptions}
-            </select>
-          </div>
-          <div class="field-chevron">${svgIcons.chevronDown}</div>
-        </div>
-
-        <div class="entry-submit-wrap">
-          <button type="submit" class="btn-pill-blue">
-            <span>Submit Entry</span>
-            ${svgIcons.arrowRight}
-          </button>
-        </div>
-      </form>
+      <div class="alert-actions">
+        <button type="button" class="btn-pill-blue" data-open-visitor="${v.id}">
+          <span>View Details</span>
+          ${svgIcons.arrowRight}
+        </button>
+        <button type="button" class="btn-outline-red" data-go="dashboard">Close</button>
+      </div>
     </main>
   `;
 }
 
 // ============================================================================
-// SCREEN 4: Visitor Details
+// SCREEN 4 – Visitor Details
 // ============================================================================
 function renderVisitorDetailsScreen() {
   const v = state.visitors.find(x => x.id === state.selectedVisitorId) || state.visitors[0] || DEMO_VISITORS[0];
   const st = v.status || 'Inside';
-  const pillClass = st === 'Inside' ? '' : st === 'Pending' ? 'is-pending' : 'is-out';
-  const pillIcon = st === 'Inside' ? svgIcons.checkSm : st === 'Pending' ? '' : svgIcons.xSm;
+  const pillCls = st === 'Inside' ? '' : st === 'Pending' ? 'is-pending' : 'is-out';
 
   return `
     <header class="app-header">
@@ -510,7 +502,7 @@ function renderVisitorDetailsScreen() {
     <main class="details-body">
       <div class="details-avatar-wrap">
         <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="${escapeHtml(v.visitor_name)}" class="details-avatar">
-        <span class="details-status-pill ${pillClass}">${pillIcon} ${escapeHtml(st)}</span>
+        <span class="details-status-pill ${pillCls}">${svgIcons.checkSm} ${escapeHtml(st)}</span>
       </div>
 
       <div class="details-list">
@@ -521,15 +513,13 @@ function renderVisitorDetailsScreen() {
             <div class="detail-value">${escapeHtml(v.visitor_name)}</div>
           </div>
         </div>
-
         <div class="detail-row">
           <div class="detail-icon">${svgIcons.phoneFilled}</div>
           <div>
-            <div class="detail-label">Mobile</div>
+            <div class="detail-label">Mobile Number</div>
             <div class="detail-value">${escapeHtml(v.mobile || '9876543210')}</div>
           </div>
         </div>
-
         <div class="detail-row">
           <div class="detail-icon">${svgIcons.groupFilled}</div>
           <div>
@@ -537,23 +527,13 @@ function renderVisitorDetailsScreen() {
             <div class="detail-value">${escapeHtml(v.category || 'Delivery Boy')}</div>
           </div>
         </div>
-
         <div class="detail-row">
           <div class="detail-icon">${svgIcons.houseFilled}</div>
           <div>
-            <div class="detail-label">Flat / Room</div>
+            <div class="detail-label">Flat / Room Number</div>
             <div class="detail-value">${escapeHtml(v.block_name || 'A Block')} - ${escapeHtml(v.flat_number || '101')}</div>
           </div>
         </div>
-
-        <div class="detail-row">
-          <div class="detail-icon">${svgIcons.personFilled}</div>
-          <div>
-            <div class="detail-label">Purpose</div>
-            <div class="detail-value">${escapeHtml(v.purpose || 'Parcel Delivery')}</div>
-          </div>
-        </div>
-
         <div class="detail-row">
           <div class="detail-icon">${svgIcons.clockFilled}</div>
           <div>
@@ -561,70 +541,30 @@ function renderVisitorDetailsScreen() {
             <div class="detail-value">${formatTime(v.entry_time)}</div>
           </div>
         </div>
-      </div>
-
-      <div class="details-actions">
-        <button type="button" class="btn-approve" data-detail-approve="${v.id}">
-          <span>Approve</span> ${svgIcons.checkSm}
-        </button>
-        <button type="button" class="btn-reject" data-detail-reject="${v.id}">
-          ${svgIcons.xSm} <span>Reject</span>
-        </button>
-      </div>
-    </main>
-  `;
-}
-
-// ============================================================================
-// SCREEN 5: Live Visitors
-// ============================================================================
-function renderLiveVisitorsScreen() {
-  const inside = state.visitors.filter(v => v.status === 'Inside');
-
-  return `
-    <header class="app-header">
-      <button class="header-btn" id="btn-menu" aria-label="Menu">${svgIcons.menu}</button>
-      <div class="header-title">Live Visitors</div>
-      <button class="header-btn header-btn-right" id="btn-refresh" aria-label="Refresh">${svgIcons.refresh}</button>
-    </header>
-
-    <main class="live-body">
-      <div class="live-online-bar">
-        <span class="online-pill">${svgIcons.usersWhite} ${inside.length} Online</span>
-      </div>
-
-      <div class="visitor-list">
-        ${inside.map(v => `
-          <button type="button" class="visitor-row" data-open-visitor="${v.id}">
-            <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="${escapeHtml(v.visitor_name)}" class="visitor-row-avatar">
-            <div class="visitor-row-info">
-              <div class="visitor-row-name">${escapeHtml(v.visitor_name)}</div>
-              <div class="visitor-row-sub">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)}</div>
-              <div class="visitor-row-time">${formatTime(v.entry_time)}</div>
-            </div>
-            <span class="pill-inside-soft">Inside</span>
-          </button>
-        `).join('') || '<div class="empty-msg">No visitors currently inside.</div>'}
-      </div>
-
-      <div class="total-inside-card">
-        <div class="total-inside-box">
-          ${svgIcons.usersBlue}
-          <div class="total-inside-text">
-            <div class="total-inside-label">Total Inside</div>
-            <div class="total-inside-count">${inside.length}</div>
+        <div class="detail-row">
+          <div class="detail-icon" style="color:var(--green-solid)">${svgIcons.checkCircle}</div>
+          <div>
+            <div class="detail-label">Status</div>
+            <div class="detail-value" style="color:${st === 'Inside' ? 'var(--green-solid)' : 'var(--red-solid)'}">${escapeHtml(st)}</div>
           </div>
         </div>
       </div>
+
+      <div style="margin-top:auto;padding-top:16px">
+        <button type="button" class="btn-pill-blue" data-go="visitor_history">
+          <span>View History</span>
+          ${svgIcons.arrowRight}
+        </button>
+      </div>
     </main>
   `;
 }
 
 // ============================================================================
-// SCREEN 6: Visitor History
+// SCREEN 5 – Visitor History
 // ============================================================================
-function renderHistoryScreen() {
-  const q = state.search.trim().toLowerCase();
+function renderVisitorHistoryScreen() {
+  const q = state.historySearch.trim().toLowerCase();
   const filtered = state.visitors.filter(v =>
     (v.visitor_name || '').toLowerCase().includes(q) ||
     (v.mobile || '').includes(q) ||
@@ -642,30 +582,27 @@ function renderHistoryScreen() {
     <main class="history-body">
       <div class="search-box-wrap">
         ${svgIcons.search}
-        <input class="search-box-input" id="history-search" placeholder="Search..." value="${escapeHtml(state.search)}">
+        <input class="search-box-input" id="history-search" placeholder="Search..." value="${escapeHtml(state.historySearch)}">
       </div>
 
       <div class="visitor-list">
         ${visible.map(v => {
           const isIn = v.status === 'Inside';
-          const isPending = v.status === 'Pending';
-          const circleCls = isIn ? 'in' : isPending ? 'pending' : 'out';
-          const circleTxt = isIn ? 'In' : isPending ? '...' : 'Out';
           return `
             <button type="button" class="visitor-row" data-open-visitor="${v.id}">
               <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="${escapeHtml(v.visitor_name)}" class="visitor-row-avatar">
               <div class="visitor-row-info">
                 <div class="visitor-row-name">${escapeHtml(v.visitor_name)}</div>
-                <div class="visitor-row-sub">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)}</div>
+                <div class="visitor-row-sub">${escapeHtml(v.block_name || 'A Block')} - ${escapeHtml(v.flat_number || '101')}</div>
                 <div class="visitor-row-time">${formatTime(v.entry_time)}</div>
               </div>
-              <span class="status-circle ${circleCls}">${circleTxt}</span>
+              <span class="status-circle ${isIn ? 'in' : 'out'}">${isIn ? 'In' : 'Out'}</span>
             </button>
           `;
-        }).join('') || '<div class="empty-msg">No matching visitors.</div>'}
+        }).join('') || '<div class="empty-msg">No visitors found.</div>'}
       </div>
 
-      <div style="margin-top:auto;padding-top:14px;">
+      <div style="margin-top:auto;padding-top:14px">
         <button type="button" class="btn-rect-blue" id="btn-view-all-history">
           <span>${state.showAllHistory ? 'Show Recent' : 'View All'}</span>
           ${svgIcons.arrowRight}
@@ -676,131 +613,51 @@ function renderHistoryScreen() {
 }
 
 // ============================================================================
-// SCREEN 7: Scan QR Code
+// SCREEN 6 – Delivery Details
 // ============================================================================
-function renderQrScreen() {
-  return `
-    <header class="app-header">
-      <button class="header-btn" id="btn-menu" aria-label="Menu">${svgIcons.menu}</button>
-      <div class="header-title">Scan QR Code</div>
-      <div></div>
-    </header>
-
-    <main class="qr-body">
-      <div class="qr-scanner-frame" id="qr-scan-trigger" role="button" tabindex="0" aria-label="Tap to Verify Visitor QR">
-        <span class="qr-corner tl"></span>
-        <span class="qr-corner tr"></span>
-        <span class="qr-corner bl"></span>
-        <span class="qr-corner br"></span>
-        ${svgIcons.qrGraphic}
-      </div>
-
-      <div class="qr-caption">
-        Scan Visitor QR Code<br>for Quick Entry
-      </div>
-    </main>
-  `;
-}
-
-// ============================================================================
-// SCREEN 8: Reports
-// ============================================================================
-function buildPairedChartSvg(range) {
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const countsIn = [0, 0, 0, 0, 0, 0, 0];
-  const countsOut = [0, 0, 0, 0, 0, 0, 0];
-  state.visitors.forEach(v => {
-    const d = new Date(v.entry_time);
-    const idx = (d.getDay() + 6) % 7;
-    countsIn[idx] += 1;
-    if (v.status === 'Out') countsOut[idx] += 1;
-  });
-
-  const mult = range === 'Daily' ? 1 : range === 'Weekly' ? 3 : 7;
-  const baseBlue = [28, 26, 22, 42, 24, 28, 38];
-  const baseGreen = [18, 28, 16, 32, 22, 34, 24];
-
-  const blueVals = days.map((_, i) => Math.max(baseBlue[i], countsIn[i] * 8) * (mult > 1 ? 1 + (i % 2) * 0.12 : 1));
-  const greenVals = days.map((_, i) => Math.max(baseGreen[i], countsOut[i] * 8) * (mult > 1 ? 1 + ((i + 1) % 2) * 0.1 : 1));
-  const maxVal = Math.max(...blueVals, ...greenVals, 50);
-
-  const W = 330, H = 132, padL = 26, padR = 6, padT = 10, padB = 26;
-  const chartW = W - padL - padR;
-  const chartH = H - padT - padB;
-  const groupW = chartW / 7;
-  const barW = 11;
-  const barGap = 4;
-
-  const gridLines = [0, 0.33, 0.66, 1].map(f => {
-    const y = padT + chartH - f * chartH;
-    const label = Math.round(f * 60 * (range === 'Monthly' ? 5 : range === 'Weekly' ? 2 : 1));
-    return `
-      <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#E5EBF5" stroke-width="1"/>
-      <text x="${padL - 5}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="#94A3B8" font-family="Inter,sans-serif">${label}</text>
-    `;
-  }).join('');
-
-  const bars = days.map((day, i) => {
-    const cx = padL + i * groupW + groupW / 2;
-    const bh1 = Math.max(6, (blueVals[i] / maxVal) * chartH);
-    const bh2 = Math.max(6, (greenVals[i] / maxVal) * chartH);
-    const x1 = cx - barW - barGap / 2;
-    const x2 = cx + barGap / 2;
-    const y1 = padT + chartH - bh1;
-    const y2 = padT + chartH - bh2;
-    return `
-      <rect x="${x1.toFixed(1)}" y="${y1.toFixed(1)}" width="${barW}" height="${bh1.toFixed(1)}" rx="2.5" fill="#1D6FE2"/>
-      <rect x="${x2.toFixed(1)}" y="${y2.toFixed(1)}" width="${barW}" height="${bh2.toFixed(1)}" rx="2.5" fill="#3CC668"/>
-      <text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10.5" font-weight="500" fill="#374151" font-family="Inter,sans-serif">${day}</text>
-    `;
-  }).join('');
-
-  return `<svg class="paired-chart-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${gridLines}${bars}</svg>`;
-}
-
-function renderReportsScreen() {
-  const total = state.visitors.length;
-  const inHouse = state.visitors.filter(v => v.status === 'Inside').length;
-  const outCount = state.visitors.filter(v => v.status === 'Out').length;
+function renderDeliveriesScreen() {
+  const q = state.deliverySearch.trim().toLowerCase();
+  const list = (state.deliveries.length ? state.deliveries : DEMO_DELIVERIES).filter(d =>
+    d.company.toLowerCase().includes(q) || d.flat.toLowerCase().includes(q) || (d.visitor_name || '').toLowerCase().includes(q)
+  );
+  const visible = (state.showAllDeliveries || q) ? list : list.slice(0, 3);
 
   return `
     <header class="app-header">
       <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
-      <div class="header-title">Reports</div>
+      <div class="header-title">Delivery Details</div>
       <div></div>
     </header>
 
-    <main class="reports-body">
-      <div class="report-tabs">
-        ${['Daily', 'Weekly', 'Monthly'].map(r => `
-          <button type="button" class="report-tab-btn ${state.reportRange === r ? 'active' : ''}" data-report-range="${r}">${r}</button>
-        `).join('')}
+    <main class="history-body">
+      <div class="search-box-wrap">
+        ${svgIcons.search}
+        <input class="search-box-input" id="delivery-search" placeholder="Search..." value="${escapeHtml(state.deliverySearch)}">
       </div>
 
-      <div class="chart-section">
-        ${buildPairedChartSvg(state.reportRange)}
+      <div class="visitor-list">
+        ${visible.map(d => {
+          const isDel = d.status === 'Delivered';
+          return `
+            <div class="delivery-row">
+              ${renderCompanyLogo(d.company)}
+              <div class="visitor-row-info">
+                <div class="visitor-row-name">${escapeHtml(d.company)}</div>
+                <div class="visitor-row-sub">${escapeHtml(d.flat)}</div>
+                <div class="visitor-row-time">${formatDateAndTime(d.time)}</div>
+              </div>
+              <span class="delivery-status-ic ${isDel ? 'delivered' : 'pending'}" title="${escapeHtml(d.status)}">
+                ${isDel ? svgIcons.checkCircle : svgIcons.clockFilled}
+              </span>
+            </div>
+          `;
+        }).join('') || '<div class="empty-msg">No delivery records.</div>'}
       </div>
 
-      <div class="summary-section">
-        <div class="summary-title">Summary</div>
-        <div class="summary-row">
-          <span class="summary-row-label">Total Visitors</span>
-          <span class="summary-row-val">${total}</span>
-        </div>
-        <div class="summary-row">
-          <span class="summary-row-label">In House</span>
-          <span class="summary-row-val">${inHouse}</span>
-        </div>
-        <div class="summary-row">
-          <span class="summary-row-label">Out</span>
-          <span class="summary-row-val">${outCount}</span>
-        </div>
-      </div>
-
-      <div class="reports-btn-wrap">
-        <button type="button" class="btn-rect-blue" id="btn-download-report">
-          ${svgIcons.download}
-          <span>Download Report</span>
+      <div style="margin-top:auto;padding-top:14px">
+        <button type="button" class="btn-rect-blue" id="btn-view-all-deliveries">
+          <span>${state.showAllDeliveries ? 'Show Recent' : 'View All Deliveries'}</span>
+          ${svgIcons.arrowRight}
         </button>
       </div>
     </main>
@@ -808,49 +665,181 @@ function renderReportsScreen() {
 }
 
 // ============================================================================
-// SCREEN 9: Block / Allow
+// SCREEN 7 – Raise Complaint
 // ============================================================================
-function renderBlockedScreen() {
+function renderComplaintScreen() {
   return `
     <header class="app-header">
       <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
-      <div class="header-title">Block / Allow</div>
+      <div class="header-title">Raise Complaint</div>
       <div></div>
     </header>
 
-    <main class="block-body">
+    <main class="complaint-body">
+      <form id="complaint-form" style="display:flex;flex-direction:column;flex:1">
+        <div class="field-card">
+          <div class="field-icon">${svgIcons.complaintPurple}</div>
+          <div class="field-content">
+            <label class="field-label" for="cmp-cat">Select Category</label>
+            <select class="field-select" id="cmp-cat" name="category">
+              <option value="Security Issue">Security Issue</option>
+              <option value="Water Supply">Water Supply</option>
+              <option value="Electricity">Electricity</option>
+              <option value="Lift / Maintenance">Lift / Maintenance</option>
+              <option value="Parking">Parking</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field-chevron">${svgIcons.chevronDown}</div>
+        </div>
+
+        <label class="field-label" for="cmp-desc" style="margin:4px 0 6px;font-size:12.5px;font-weight:600">Your Complaint</label>
+        <textarea class="complaint-textarea" id="cmp-desc" name="description" required placeholder="Describe your issue here..."></textarea>
+
+        <label class="field-label" style="margin-bottom:6px;font-size:12.5px;font-weight:600">Add Photo (Optional)</label>
+        <div class="complaint-upload-box" id="btn-cmp-photo">
+          ${state.complaintPhoto
+            ? `<img src="${state.complaintPhoto}" class="complaint-upload-preview" alt="Complaint Photo">`
+            : `<span style="color:var(--blue-accent);display:flex">${svgIcons.camera}</span>
+               <span style="font-size:13.5px;font-weight:600;color:var(--blue-accent)">Add Photo (Optional)</span>`}
+          <input type="file" id="cmp-photo-input" accept="image/*" style="display:none">
+        </div>
+
+        <div style="margin-top:auto;padding-top:10px">
+          <button type="submit" class="btn-pill-blue">
+            <span>Submit Complaint</span>
+            ${svgIcons.arrowRight}
+          </button>
+        </div>
+      </form>
+    </main>
+  `;
+}
+
+// ============================================================================
+// SCREEN 8 – Notifications
+// ============================================================================
+function renderNotificationsScreen() {
+  const items = state.notifications.length ? state.notifications : DEMO_NOTIFICATIONS;
+  const colorMap = { visitor: 'blue', delivery: 'amber', exit: 'green', security: 'red' };
+
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
+      <div class="header-title">Notifications</div>
+      <div></div>
+    </header>
+
+    <main class="reports-body">
+      <div class="report-tabs">
+        ${['Daily', 'Weekly', 'Monthly'].map(t => `
+          <button type="button" class="report-tab-btn ${state.notifTab === t ? 'active' : ''}" data-notif-tab="${t}">${t}</button>
+        `).join('')}
+      </div>
+
       <div>
-        ${state.blocked.map(b => {
-          const isBlocked = b.status === 'Blocked';
-          return `
-            <div class="block-row">
-              <div>
-                <div class="block-name">${escapeHtml(b.full_name)}</div>
-                <div class="block-mobile">${escapeHtml(b.mobile)}</div>
-              </div>
-              <button type="button" class="pill-status-toggle ${isBlocked ? 'is-blocked' : 'is-allowed'}" data-toggle-block="${b.id}">
-                ${isBlocked ? svgIcons.blockRed : svgIcons.allowGreen}
-                <span>${isBlocked ? 'Blocked' : 'Allowed'}</span>
-              </button>
+        ${items.map(n => `
+          <div class="notif-row" data-read-notif="${n.id}">
+            <div class="notif-bell-circle ${colorMap[n.type] || 'blue'}">${svgIcons.bellFilled}</div>
+            <div style="flex:1;min-width:0">
+              <div class="notif-title">${escapeHtml(n.title)}</div>
+              <div class="notif-msg">${escapeHtml(n.message)}</div>
+              <div class="notif-time">${escapeHtml(n.time)}</div>
             </div>
-          `;
-        }).join('') || '<div class="empty-msg">No records in Block / Allow list.</div>'}
+            ${!n.read ? '<span class="unread-dot"></span>' : ''}
+          </div>
+        `).join('')}
       </div>
 
-      <div class="block-manage-wrap">
-        <button type="button" class="btn-pill-blue" id="btn-manage-list">Manage List</button>
-      </div>
-
-      <div class="block-info-box">
-        ${svgIcons.infoBlue}
-        <div class="block-info-text">Blocked Person<br>will not be allowed</div>
+      <div class="reports-btn-wrap">
+        <button type="button" class="btn-rect-blue" id="btn-mark-all-read">Mark All as Read</button>
       </div>
     </main>
   `;
 }
 
 // ============================================================================
-// SCREEN 10: Settings
+// SCREEN 9 – Profile Settings
+// ============================================================================
+function renderProfileScreen() {
+  const userName = state.user?.full_name || 'Rahul Kumar';
+  const mobile = state.user?.mobile || '9876543210';
+  const flat = `${state.user?.block_name || 'A Block'} - ${state.user?.flat_number || '101'}`;
+  const avatar = state.profilePhotoDraft || getAvatarUrl(userName, state.user?.photo_url);
+
+  return `
+    <header class="app-header">
+      <button class="header-btn" id="btn-back" aria-label="Back">${svgIcons.back}</button>
+      <div class="header-title">Profile Settings</div>
+      <div></div>
+    </header>
+
+    <main class="entry-body" style="padding-top:14px">
+      <div class="profile-avatar-wrap">
+        <img src="${avatar}" alt="${escapeHtml(userName)}" class="profile-avatar-img">
+        <button type="button" class="profile-cam-badge" id="btn-profile-cam" aria-label="Change Photo">${svgIcons.cameraSm}</button>
+        <input type="file" id="profile-photo-input" accept="image/*" style="display:none">
+      </div>
+
+      <form id="profile-form" style="display:flex;flex-direction:column;flex:1">
+        <div class="field-card">
+          <div class="field-icon">${svgIcons.personFilled}</div>
+          <div class="field-content">
+            <label class="field-label" for="prof-name">Name</label>
+            <input class="field-input" id="prof-name" name="full_name" value="${escapeHtml(userName)}" required>
+          </div>
+        </div>
+
+        <div class="field-card">
+          <div class="field-icon">${svgIcons.phoneFilled}</div>
+          <div class="field-content">
+            <label class="field-label" for="prof-mobile">Mobile Number</label>
+            <input class="field-input" id="prof-mobile" name="mobile" value="${escapeHtml(mobile)}" required>
+          </div>
+        </div>
+
+        <div class="field-card">
+          <div class="field-icon">${svgIcons.houseFilled}</div>
+          <div class="field-content">
+            <label class="field-label" for="prof-flat">Flat Number</label>
+            <input class="field-input" id="prof-flat" name="flat" value="${escapeHtml(flat)}" readonly>
+          </div>
+        </div>
+
+        <button type="button" class="settings-row" style="padding:12px 4px" data-prof-action="password">
+          <span class="settings-row-left">
+            <span class="settings-icon">${svgIcons.lockFilled}</span>
+            <span class="settings-label">Change Password</span>
+          </span>
+          <span class="settings-chevron">${svgIcons.chevronRight}</span>
+        </button>
+
+        <button type="button" class="settings-row" style="padding:12px 4px" data-prof-action="language">
+          <span class="settings-row-left">
+            <span class="settings-icon">${svgIcons.globeFilled}</span>
+            <span class="settings-label">Language (${escapeHtml(state.language)})</span>
+          </span>
+          <span class="settings-chevron">${svgIcons.chevronRight}</span>
+        </button>
+
+        <button type="button" class="settings-row" style="padding:12px 4px;border-bottom:none" data-prof-action="about">
+          <span class="settings-row-left">
+            <span class="settings-icon">${svgIcons.infoSm}</span>
+            <span class="settings-label">App Info</span>
+          </span>
+          <span class="settings-chevron">${svgIcons.chevronRight}</span>
+        </button>
+
+        <div style="margin-top:auto;padding-top:12px">
+          <button type="submit" class="btn-pill-blue">Update Profile</button>
+        </div>
+      </form>
+    </main>
+  `;
+}
+
+// ============================================================================
+// SCREEN 10 – Settings
 // ============================================================================
 function renderSettingsScreen() {
   return `
@@ -861,39 +850,48 @@ function renderSettingsScreen() {
     </header>
 
     <main class="settings-body">
-      <button type="button" class="settings-row" data-setting="profile">
-        <span class="settings-row-left">
-          <span class="settings-icon">${svgIcons.personFilled}</span>
-          <span class="settings-label">Profile Settings</span>
-        </span>
-        <span class="settings-chevron">${svgIcons.chevronRight}</span>
-      </button>
-
-      <button type="button" class="settings-row" data-setting="password">
-        <span class="settings-row-left">
-          <span class="settings-icon">${svgIcons.lockFilled}</span>
-          <span class="settings-label">Change Password</span>
-        </span>
-        <span class="settings-chevron">${svgIcons.chevronRight}</span>
-      </button>
-
-      <button type="button" class="settings-row" data-setting="language">
-        <span class="settings-row-left">
-          <span class="settings-icon">${svgIcons.globeFilled}</span>
-          <span class="settings-label">Language (${escapeHtml(state.language)})</span>
-        </span>
-        <span class="settings-chevron">${svgIcons.chevronRight}</span>
-      </button>
-
-      <button type="button" class="settings-row" data-setting="notifications">
+      <div class="settings-row" style="cursor:default">
         <span class="settings-row-left">
           <span class="settings-icon">${svgIcons.bellFilled}</span>
-          <span class="settings-label">Notifications</span>
+          <span class="settings-label">Push Notifications</span>
+        </span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="toggle-push" ${state.pushEnabled ? 'checked' : ''}>
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+
+      <div class="settings-row" style="cursor:default">
+        <span class="settings-row-left">
+          <span class="settings-icon">${svgIcons.volume}</span>
+          <span class="settings-label">Sound Alert</span>
+        </span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="toggle-sound" ${state.soundEnabled ? 'checked' : ''}>
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+
+      <div class="settings-row" style="cursor:default">
+        <span class="settings-row-left">
+          <span class="settings-icon">${svgIcons.moon}</span>
+          <span class="settings-label">Dark Mode</span>
+        </span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="toggle-dark" ${state.darkMode ? 'checked' : ''}>
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+
+      <button type="button" class="settings-row" data-prof-action="language">
+        <span class="settings-row-left">
+          <span class="settings-icon">${svgIcons.globeFilled}</span>
+          <span class="settings-label">Language – ${escapeHtml(state.language)}</span>
         </span>
         <span class="settings-chevron">${svgIcons.chevronRight}</span>
       </button>
 
-      <button type="button" class="settings-row" data-setting="about">
+      <button type="button" class="settings-row" data-prof-action="about">
         <span class="settings-row-left">
           <span class="settings-icon">${svgIcons.infoSm}</span>
           <span class="settings-label">About App</span>
@@ -901,7 +899,7 @@ function renderSettingsScreen() {
         <span class="settings-chevron">${svgIcons.chevronRight}</span>
       </button>
 
-      <button type="button" class="settings-row is-logout" id="btn-settings-logout">
+      <button type="button" class="settings-row is-logout" id="btn-logout">
         <span class="settings-row-left">
           <span class="settings-icon">${svgIcons.powerRed}</span>
           <span class="settings-label">Logout</span>
@@ -912,19 +910,24 @@ function renderSettingsScreen() {
   `;
 }
 
+// ============================================================================
+// Navigation Drawer
+// ============================================================================
 function renderDrawer() {
   const userName = state.user?.full_name || 'Rahul Kumar';
+  const flat = `${state.user?.block_name || 'A Block'} - ${state.user?.flat_number || '101'}`;
   const items = [
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'new_entry', label: 'New Visitor Entry' },
+    { id: 'dashboard', label: 'Resident Home' },
+    { id: 'live_alert', label: 'Live Visitor Alert' },
     { id: 'visitor_details', label: 'Visitor Details' },
-    { id: 'live', label: 'Live Visitors' },
-    { id: 'history', label: 'Visitor History' },
-    { id: 'qr', label: 'Scan QR Code' },
-    { id: 'reports', label: 'Reports' },
-    { id: 'blocked', label: 'Block / Allow' },
+    { id: 'visitor_history', label: 'Visitor History' },
+    { id: 'deliveries', label: 'Delivery Details' },
+    { id: 'complaint', label: 'Raise Complaint' },
+    { id: 'notifications', label: 'Notifications' },
+    { id: 'profile', label: 'Profile Settings' },
     { id: 'settings', label: 'Settings' }
   ];
+
   return `
     <div class="drawer-backdrop ${state.drawerOpen ? 'open' : ''}" id="drawer-backdrop"></div>
     <aside class="drawer-panel ${state.drawerOpen ? 'open' : ''}">
@@ -932,7 +935,7 @@ function renderDrawer() {
         <img src="${getAvatarUrl(userName, state.user?.photo_url)}" alt="${escapeHtml(userName)}" style="width:46px;height:46px;border-radius:50%;object-fit:cover;background:#DCEBFF">
         <div>
           <div style="font-size:15.5px;font-weight:700">${escapeHtml(userName)}</div>
-          <div style="font-size:12px;opacity:.85">${escapeHtml(state.user?.block_name || 'A Block')} - ${escapeHtml(state.user?.flat_number || '101')} · Active</div>
+          <div style="font-size:12px;opacity:.85">${escapeHtml(flat)}</div>
         </div>
       </div>
       <nav class="drawer-nav">
@@ -948,19 +951,20 @@ function renderCurrentScreen() {
   switch (state.screen) {
     case 'login': return renderLoginScreen();
     case 'dashboard': return renderDashboardScreen();
-    case 'new_entry': return renderNewEntryScreen();
+    case 'live_alert': return renderLiveAlertScreen();
     case 'visitor_details': return renderVisitorDetailsScreen();
-    case 'live': return renderLiveVisitorsScreen();
-    case 'history': return renderHistoryScreen();
-    case 'qr': return renderQrScreen();
-    case 'reports': return renderReportsScreen();
-    case 'blocked': return renderBlockedScreen();
+    case 'visitor_history': return renderVisitorHistoryScreen();
+    case 'deliveries': return renderDeliveriesScreen();
+    case 'complaint': return renderComplaintScreen();
+    case 'notifications': return renderNotificationsScreen();
+    case 'profile': return renderProfileScreen();
     case 'settings': return renderSettingsScreen();
     default: return renderDashboardScreen();
   }
 }
 
 function render() {
+  document.body.classList.toggle('dark', state.darkMode);
   root.innerHTML = `
     <div class="phone-shell">
       ${renderCurrentScreen()}
@@ -971,46 +975,39 @@ function render() {
   bindEvents();
 }
 
-function openSheet(html) {
-  state.sheet = html;
-  render();
-}
-
-function closeSheet() {
-  state.sheet = null;
-  render();
-}
+function openSheet(html) { state.sheet = html; render(); }
+function closeSheet() { state.sheet = null; render(); }
 
 function bindEvents() {
   document.querySelectorAll('[data-go]').forEach(el => {
     el.onclick = () => navigate(el.dataset.go);
   });
-
   document.getElementById('btn-back')?.addEventListener('click', goBack);
-  document.getElementById('btn-menu')?.addEventListener('click', () => {
-    state.drawerOpen = true;
-    render();
-  });
-  document.getElementById('drawer-backdrop')?.addEventListener('click', () => {
-    state.drawerOpen = false;
-    render();
-  });
-
+  document.getElementById('btn-menu')?.addEventListener('click', () => { state.drawerOpen = true; render(); });
+  document.getElementById('drawer-backdrop')?.addEventListener('click', () => { state.drawerOpen = false; render(); });
   document.getElementById('sheet-close')?.addEventListener('click', closeSheet);
-  document.getElementById('sheet-overlay')?.addEventListener('click', (e) => {
-    if (e.target.id === 'sheet-overlay') closeSheet();
+  document.getElementById('sheet-overlay')?.addEventListener('click', (e) => { if (e.target.id === 'sheet-overlay') closeSheet(); });
+
+  // SCREEN 1: Login
+  document.getElementById('btn-toggle-pw')?.addEventListener('click', () => {
+    state.showPassword = !state.showPassword;
+    const inp = document.getElementById('login-pw-input');
+    if (inp) inp.type = state.showPassword ? 'text' : 'password';
+    const btn = document.getElementById('btn-toggle-pw');
+    if (btn) btn.innerHTML = state.showPassword ? svgIcons.eyeOff : svgIcons.eyeOpen;
   });
 
-  // SCREEN 1: Resident Login
-  document.getElementById('btn-login-primary')?.addEventListener('click', async () => {
+  document.getElementById('resident-login-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
     try {
-      state.user = await loginUser('9876543210', '123456', ROLE);
+      state.user = await loginUser(fd.get('identifier'), fd.get('password'), ROLE);
       showToast('Welcome, ' + state.user.full_name, 'success');
     } catch {
       state.user = {
         id: 'demo-resident-1',
-        full_name: 'Rahul Kumar',
-        mobile: '9876543210',
+        full_name: 'Sandeep Sah',
+        mobile: String(fd.get('identifier') || '9876543210'),
         role: 'resident',
         block_name: 'A Block',
         flat_number: '101',
@@ -1018,348 +1015,163 @@ function bindEvents() {
         photo_url: '../guard/assets/avatar-rahul.jpg'
       };
       setSession(ROLE, state.user);
-      showToast('Logged in as ' + state.user.full_name, 'success');
+      showToast('Logged in to A Block - 101', 'success');
     }
     state.screen = 'dashboard';
     setupRealtime();
     await loadData();
   });
 
-  document.getElementById('btn-open-signup')?.addEventListener('click', () => {
+  document.getElementById('btn-forgot-pw')?.addEventListener('click', () => {
     openSheet(`
       <div class="sheet-card">
         <div class="sheet-head">
-          <div class="sheet-title">Resident Account Login</div>
+          <div class="sheet-title">Forgot Password</div>
           <button type="button" class="sheet-close" id="sheet-close">✕</button>
         </div>
-        <form id="custom-login-form">
-          <input class="sheet-input" name="identifier" placeholder="Mobile Number" value="9876543210" required>
-          <input class="sheet-input" name="password" type="password" placeholder="Password" value="123456" required>
-          <button type="submit" class="btn-pill-blue">Continue</button>
-        </form>
+        <p style="font-size:13.5px;color:#374151;line-height:1.5;margin-bottom:14px">
+          Contact your Society Security Incharge to reset your Resident App password, or use demo login: <strong>9876543210 / 123456</strong>.
+        </p>
+        <button type="button" class="btn-pill-blue" id="sheet-close">OK</button>
       </div>
     `);
   });
 
-  document.getElementById('custom-login-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    try {
-      state.user = await loginUser(fd.get('identifier'), fd.get('password'), ROLE);
-      showToast('Welcome, ' + state.user.full_name, 'success');
-      state.sheet = null;
-      state.screen = 'dashboard';
-      setupRealtime();
-      await loadData();
-    } catch (err) {
-      showToast(err.message || 'Login failed', 'error');
-    }
-  });
-
-  // SCREEN 2: Notifications & Pending
-  document.getElementById('btn-bell')?.addEventListener('click', () => {
-    const pending = state.visitors.filter(v => v.status === 'Pending');
-    openSheet(`
-      <div class="sheet-card">
-        <div class="sheet-head">
-          <div class="sheet-title">Notifications</div>
-          <button type="button" class="sheet-close" id="sheet-close">✕</button>
-        </div>
-        ${pending.length ? pending.map(v => `
-          <div class="block-row" style="padding:10px 0">
-            <div>
-              <div class="block-name">${escapeHtml(v.visitor_name)}</div>
-              <div class="block-mobile">${escapeHtml(v.block_name)} - ${escapeHtml(v.flat_number)} · Pending</div>
-            </div>
-            <button type="button" class="pill-status-toggle is-allowed" data-open-visitor="${v.id}">View</button>
+  // SCREEN 2: Local Services
+  document.querySelectorAll('[data-service]').forEach(btn => {
+    btn.onclick = () => {
+      const s = LOCAL_SERVICES.find(x => x.id === btn.dataset.service);
+      if (!s) return;
+      openSheet(`
+        <div class="sheet-card">
+          <div class="sheet-head">
+            <div class="sheet-title">${s.name} Service</div>
+            <button type="button" class="sheet-close" id="sheet-close">✕</button>
           </div>
-        `).join('') : '<div class="empty-msg" style="padding:14px 0">No new alerts.</div>'}
-      </div>
-    `);
-  });
-
-  document.getElementById('btn-kpi-pending')?.addEventListener('click', () => {
-    const pending = state.visitors.find(v => v.status === 'Pending');
-    if (pending) {
-      navigate('visitor_details', { visitorId: pending.id });
-    } else {
-      navigate('history');
-    }
-  });
-
-  // SCREEN 3: New Visitor Entry (Pre-approve / Log Visitor)
-  const triggerPhoto = () => document.getElementById('entry-photo-input')?.click();
-  document.getElementById('btn-capture-photo')?.addEventListener('click', triggerPhoto);
-  document.getElementById('lbl-capture-photo')?.addEventListener('click', triggerPhoto);
-
-  document.getElementById('entry-photo-input')?.addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      state.capturedPhoto = reader.result;
-      render();
-    };
-    reader.readAsDataURL(file);
-  });
-
-  document.getElementById('entry-mobile')?.addEventListener('input', (e) => {
-    const val = e.target.value.trim();
-    const match = state.blocked.find(b => b.status === 'Blocked' && b.mobile === val);
-    const alertEl = document.getElementById('entry-block-alert');
-    if (match && alertEl) {
-      alertEl.style.display = 'block';
-      alertEl.textContent = `Blocked Person: ${match.full_name} is not allowed.`;
-    } else if (alertEl) {
-      alertEl.style.display = 'none';
-    }
-  });
-
-  document.getElementById('new-entry-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const visitor_name = String(fd.get('visitor_name') || '').trim();
-    const mobile = String(fd.get('mobile') || '').trim();
-    const category = String(fd.get('category') || 'Delivery Boy');
-    const residentId = String(fd.get('resident_id') || '');
-
-    const blockedMatch = state.blocked.find(b => b.status === 'Blocked' && b.mobile === mobile);
-    if (blockedMatch) {
-      showToast(`${blockedMatch.full_name} is blocked and cannot enter.`, 'error');
-      return;
-    }
-
-    const resObj = state.residents.find(r => r.id === residentId) || DEMO_FLATS[0];
-    const purposeMap = {
-      'Delivery Boy': 'Parcel Delivery',
-      'Guest': 'Family Visit',
-      'Worker': 'Maintenance',
-      'Maid': 'Household Help',
-      'Cab': 'Pickup / Drop',
-      'Staff': 'Society Staff'
-    };
-
-    const newVisitor = {
-      id: 'local-' + Date.now(),
-      society_id: state.user?.society_id || null,
-      resident_id: state.user?.society_id ? state.user.id : null,
-      visitor_name,
-      mobile,
-      category,
-      block_name: resObj?.block_name || state.user?.block_name || 'A Block',
-      flat_number: resObj?.flat_number || state.user?.flat_number || '101',
-      purpose: purposeMap[category] || 'Visit',
-      photo_url: state.capturedPhoto || null,
-      status: 'Inside',
-      entry_time: new Date().toISOString(),
-      qr_code: 'GX-' + Math.random().toString(36).slice(2, 10).toUpperCase()
-    };
-
-    let created = newVisitor;
-    if (state.user?.society_id) {
-      try {
-        const { id, entry_time, qr_code, ...insertPayload } = newVisitor;
-        const { data, error } = await supabase.from('visitors').insert(insertPayload).select().single();
-        if (!error && data) created = data;
-      } catch { /* fallback to local */ }
-    }
-
-    state.visitors = [created, ...state.visitors];
-    state.capturedPhoto = null;
-    showToast('Visitor entry submitted', 'success');
-    navigate('visitor_details', { visitorId: created.id });
-  });
-
-  // SCREEN 4: Approve / Reject
-  document.querySelectorAll('[data-detail-approve]').forEach(btn => {
-    btn.onclick = async () => {
-      const id = btn.dataset.detailApprove;
-      const v = state.visitors.find(x => x.id === id);
-      if (v) v.status = 'Inside';
-      if (state.user?.society_id && !id.startsWith('demo-') && !id.startsWith('local-')) {
-        await supabase.from('visitors').update({ status: 'Inside' }).eq('id', id);
-      }
-      showToast('Visitor approved (Inside)', 'success');
-      render();
+          <p style="font-size:14px;color:#374151;margin-bottom:14px">
+            Society Verified ${s.name}:<br><strong>${s.contact}</strong>
+          </p>
+          <button type="button" class="btn-pill-blue" id="sheet-close">Call / Close</button>
+        </div>
+      `);
     };
   });
 
-  document.querySelectorAll('[data-detail-reject]').forEach(btn => {
-    btn.onclick = async () => {
-      const id = btn.dataset.detailReject;
-      const v = state.visitors.find(x => x.id === id);
-      if (v) {
-        v.status = v.status === 'Inside' ? 'Out' : 'Rejected';
-        v.exit_time = new Date().toISOString();
-      }
-      if (state.user?.society_id && !id.startsWith('demo-') && !id.startsWith('local-')) {
-        await supabase.from('visitors').update({ status: v.status, exit_time: v.exit_time }).eq('id', id);
-      }
-      showToast(v?.status === 'Out' ? 'Visitor marked Out' : 'Visitor rejected', 'info');
-      render();
-    };
-  });
-
+  // Open Visitor Details
   document.querySelectorAll('[data-open-visitor]').forEach(btn => {
     btn.onclick = () => navigate('visitor_details', { visitorId: btn.dataset.openVisitor });
   });
 
-  document.getElementById('btn-refresh')?.addEventListener('click', async () => {
-    showToast('Refreshing live visitors...', 'info');
-    await loadData();
-  });
-
+  // SCREEN 5: Visitor History
   document.getElementById('history-search')?.addEventListener('input', (e) => {
-    state.search = e.target.value;
+    state.historySearch = e.target.value;
     render();
     const inp = document.getElementById('history-search');
-    if (inp) {
-      inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
-    }
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
   });
-
   document.getElementById('btn-view-all-history')?.addEventListener('click', () => {
     state.showAllHistory = !state.showAllHistory;
     render();
   });
 
-  // SCREEN 7: QR Scan Trigger
-  document.getElementById('qr-scan-trigger')?.addEventListener('click', () => {
-    const samplePasses = state.visitors.slice(0, 3);
-    openSheet(`
-      <div class="sheet-card">
-        <div class="sheet-head">
-          <div class="sheet-title">Verify Visitor QR Pass</div>
-          <button type="button" class="sheet-close" id="sheet-close">✕</button>
-        </div>
-        <form id="qr-verify-form" style="margin-bottom:12px">
-          <input class="sheet-input" name="qr_code" placeholder="Enter QR code (e.g. GX-...)" required>
-          <button type="submit" class="btn-pill-blue">Verify Pass</button>
-        </form>
-        <div style="font-size:12px;font-weight:600;color:#64748B;margin-bottom:6px">Quick Select Active Pass:</div>
-        ${samplePasses.map(v => `
-          <button type="button" class="visitor-row" style="padding:8px 0" data-open-visitor="${v.id}">
-            <img src="${getAvatarUrl(v.visitor_name, v.photo_url)}" alt="" style="width:36px;height:36px;border-radius:50%;object-fit:cover">
-            <div class="visitor-row-info">
-              <div class="visitor-row-name" style="font-size:13.5px">${escapeHtml(v.visitor_name)}</div>
-              <div class="visitor-row-time">${escapeHtml(v.qr_code || 'GX-PASS')}</div>
-            </div>
-            <span class="pill-inside-soft" style="font-size:11.5px">${escapeHtml(v.status)}</span>
-          </button>
-        `).join('')}
-      </div>
-    `);
+  // SCREEN 6: Deliveries
+  document.getElementById('delivery-search')?.addEventListener('input', (e) => {
+    state.deliverySearch = e.target.value;
+    render();
+    const inp = document.getElementById('delivery-search');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  });
+  document.getElementById('btn-view-all-deliveries')?.addEventListener('click', () => {
+    state.showAllDeliveries = !state.showAllDeliveries;
+    render();
   });
 
-  document.getElementById('qr-verify-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const code = String(new FormData(e.target).get('qr_code') || '').trim().toUpperCase();
-    const found = state.visitors.find(v => (v.qr_code || '').toUpperCase() === code) || state.visitors[0];
-    if (!found) return showToast('QR pass not found', 'error');
-    showToast('QR Verified: ' + found.visitor_name, 'success');
-    navigate('visitor_details', { visitorId: found.id });
+  // SCREEN 7: Raise Complaint
+  document.getElementById('btn-cmp-photo')?.addEventListener('click', () => {
+    document.getElementById('cmp-photo-input')?.click();
   });
-
-  // SCREEN 8: Reports
-  document.querySelectorAll('[data-report-range]').forEach(btn => {
-    btn.onclick = () => {
-      state.reportRange = btn.dataset.reportRange;
-      render();
-    };
+  document.getElementById('cmp-photo-input')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { state.complaintPhoto = reader.result; render(); };
+    reader.readAsDataURL(file);
   });
-
-  document.getElementById('btn-download-report')?.addEventListener('click', () => {
-    downloadCSV(`resident-report-${state.reportRange.toLowerCase()}.csv`, state.visitors.map(v => ({
-      Name: v.visitor_name,
-      Mobile: v.mobile,
-      Category: v.category,
-      Flat: `${v.block_name} - ${v.flat_number}`,
-      Status: v.status,
-      EntryTime: v.entry_time,
-      ExitTime: v.exit_time || ''
-    })));
-  });
-
-  // SCREEN 9: Block / Allow
-  document.querySelectorAll('[data-toggle-block]').forEach(btn => {
-    btn.onclick = async () => {
-      const id = btn.dataset.toggleBlock;
-      const b = state.blocked.find(x => x.id === id);
-      if (!b) return;
-      b.status = b.status === 'Blocked' ? 'Allowed' : 'Blocked';
-      if (state.user?.society_id && !id.startsWith('blk-')) {
-        await supabase.from('blocked_persons').update({ status: b.status }).eq('id', id);
-      }
-      showToast(`${b.full_name} marked ${b.status}`, 'success');
-      render();
-    };
-  });
-
-  document.getElementById('btn-manage-list')?.addEventListener('click', () => {
-    openSheet(`
-      <div class="sheet-card">
-        <div class="sheet-head">
-          <div class="sheet-title">Add to Block / Allow List</div>
-          <button type="button" class="sheet-close" id="sheet-close">✕</button>
-        </div>
-        <form id="add-block-form">
-          <input class="sheet-input" name="full_name" placeholder="Full Name" required>
-          <input class="sheet-input" name="mobile" type="tel" placeholder="Mobile Number" required>
-          <input class="sheet-input" name="reason" placeholder="Reason (optional)" value="Security restriction">
-          <select class="sheet-input" name="status">
-            <option value="Blocked">Blocked</option>
-            <option value="Allowed">Allowed</option>
-          </select>
-          <button type="submit" class="btn-pill-blue">Save Person</button>
-        </form>
-      </div>
-    `);
-  });
-
-  document.getElementById('add-block-form')?.addEventListener('submit', async (e) => {
+  document.getElementById('complaint-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const entry = {
-      id: 'blk-' + Date.now(),
-      society_id: state.user?.society_id || null,
-      full_name: String(fd.get('full_name') || '').trim(),
-      mobile: String(fd.get('mobile') || '').trim(),
-      reason: String(fd.get('reason') || 'Security restriction').trim(),
-      status: String(fd.get('status') || 'Blocked')
-    };
+    const category = String(fd.get('category') || 'Security Issue');
+    const description = String(fd.get('description') || '').trim();
     if (state.user?.society_id) {
       try {
-        const { id, ...insertPayload } = entry;
-        const { data } = await supabase.from('blocked_persons').insert(insertPayload).select().single();
-        if (data) entry.id = data.id;
-      } catch { /* keep local */ }
+        await supabase.from('complaints').insert({
+          society_id: state.user.society_id,
+          resident_id: state.user.id,
+          category,
+          description,
+          photo_url: state.complaintPhoto || null,
+          status: 'Open'
+        });
+      } catch { /* fallback */ }
     }
-    state.blocked = [entry, ...state.blocked];
-    showToast(`${entry.full_name} added (${entry.status})`, 'success');
-    closeSheet();
+    state.complaintPhoto = null;
+    showToast('Complaint submitted successfully', 'success');
+    navigate('dashboard');
   });
 
-  // SCREEN 10: Settings
-  document.querySelectorAll('[data-setting]').forEach(btn => {
+  // SCREEN 8: Notifications
+  document.querySelectorAll('[data-notif-tab]').forEach(btn => {
+    btn.onclick = () => { state.notifTab = btn.dataset.notifTab; render(); };
+  });
+  document.querySelectorAll('[data-read-notif]').forEach(row => {
+    row.onclick = () => {
+      const n = state.notifications.find(x => x.id === row.dataset.readNotif);
+      if (n) n.read = true;
+      render();
+    };
+  });
+  document.getElementById('btn-mark-all-read')?.addEventListener('click', () => {
+    state.notifications.forEach(n => { n.read = true; });
+    showToast('All notifications marked as read', 'success');
+    render();
+  });
+
+  // SCREEN 9: Profile Settings
+  document.getElementById('btn-profile-cam')?.addEventListener('click', () => {
+    document.getElementById('profile-photo-input')?.click();
+  });
+  document.getElementById('profile-photo-input')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { state.profilePhotoDraft = reader.result; render(); };
+    reader.readAsDataURL(file);
+  });
+  document.getElementById('profile-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const full_name = String(fd.get('full_name') || '').trim();
+    const mobile = String(fd.get('mobile') || '').trim();
+    if (state.user) {
+      state.user.full_name = full_name;
+      state.user.mobile = mobile;
+      if (state.profilePhotoDraft) state.user.photo_url = state.profilePhotoDraft;
+      setSession(ROLE, state.user);
+      if (state.user.society_id) {
+        try {
+          await supabase.from('users').update({ full_name, mobile }).eq('id', state.user.id);
+        } catch { /* ignore */ }
+      }
+    }
+    showToast('Profile updated successfully', 'success');
+    render();
+  });
+
+  // Shared Profile/Settings Actions
+  document.querySelectorAll('[data-prof-action]').forEach(btn => {
     btn.onclick = () => {
-      const type = btn.dataset.setting;
-      if (type === 'profile') {
-        openSheet(`
-          <div class="sheet-card">
-            <div class="sheet-head">
-              <div class="sheet-title">Profile Settings</div>
-              <button type="button" class="sheet-close" id="sheet-close">✕</button>
-            </div>
-            <div style="text-align:center;margin-bottom:14px">
-              <img src="${getAvatarUrl(state.user?.full_name, state.user?.photo_url)}" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover;background:#DCEBFF;margin-bottom:8px">
-              <div style="font-weight:700;font-size:16px">${escapeHtml(state.user?.full_name || 'Rahul Kumar')}</div>
-              <div style="font-size:13px;color:#64748B">${escapeHtml(state.user?.block_name || 'A Block')} - ${escapeHtml(state.user?.flat_number || '101')} · ${escapeHtml(state.user?.mobile || '9876543210')}</div>
-            </div>
-            <button type="button" class="btn-pill-blue" id="sheet-close">Done</button>
-          </div>
-        `);
-      } else if (type === 'password') {
+      const act = btn.dataset.profAction;
+      if (act === 'password') {
         openSheet(`
           <div class="sheet-card">
             <div class="sheet-head">
@@ -1373,14 +1185,11 @@ function bindEvents() {
             </form>
           </div>
         `);
-      } else if (type === 'language') {
+      } else if (act === 'language') {
         state.language = state.language === 'English' ? 'Hindi' : 'English';
         showToast('Language set to ' + state.language, 'success');
         render();
-      } else if (type === 'notifications') {
-        state.notificationsEnabled = !state.notificationsEnabled;
-        showToast(`Notifications ${state.notificationsEnabled ? 'Enabled' : 'Muted'}`, 'info');
-      } else if (type === 'about') {
+      } else if (act === 'about') {
         openSheet(`
           <div class="sheet-card">
             <div class="sheet-head">
@@ -1388,8 +1197,8 @@ function bindEvents() {
               <button type="button" class="sheet-close" id="sheet-close">✕</button>
             </div>
             <p style="font-size:13.5px;color:#374151;line-height:1.5;margin-bottom:14px">
-              <strong>Security Guard App (GUARDX Resident Portal)</strong><br>
-              Version 2.0 · Society Gate &amp; Visitor Management System powered by Supabase Realtime.
+              <strong>Society Resident App (GUARDX)</strong><br>
+              Version 2.0 · Live Visitor Alerts, Delivery Tracking &amp; Society Security powered by Supabase Realtime.
             </p>
             <button type="button" class="btn-pill-blue" id="sheet-close">Close</button>
           </div>
@@ -1403,14 +1212,46 @@ function bindEvents() {
     const fd = new FormData(e.target);
     try {
       await changeGuardxPassword(state.user.id, fd.get('old_pw'), fd.get('new_pw'));
-      showToast('Password updated successfully', 'success');
+      showToast('Password updated', 'success');
       closeSheet();
     } catch (err) {
       showToast(err.message || 'Could not update password', 'error');
     }
   });
 
-  document.getElementById('btn-settings-logout')?.addEventListener('click', () => {
+  // SCREEN 10: Toggles & Logout
+  async function persistSettings() {
+    if (!state.user) return;
+    const settings = {
+      ...(state.user.settings || {}),
+      push_notifications: state.pushEnabled,
+      sound_alert: state.soundEnabled,
+      dark_mode: state.darkMode
+    };
+    state.user.settings = settings;
+    setSession(ROLE, state.user);
+    if (state.user.society_id) {
+      try { await supabase.from('users').update({ settings }).eq('id', state.user.id); } catch { /* ignore */ }
+    }
+  }
+
+  document.getElementById('toggle-push')?.addEventListener('change', (e) => {
+    state.pushEnabled = e.target.checked;
+    persistSettings();
+    showToast(`Push Notifications ${state.pushEnabled ? 'ON' : 'OFF'}`, 'info');
+  });
+  document.getElementById('toggle-sound')?.addEventListener('change', (e) => {
+    state.soundEnabled = e.target.checked;
+    persistSettings();
+    showToast(`Sound Alert ${state.soundEnabled ? 'ON' : 'OFF'}`, 'info');
+  });
+  document.getElementById('toggle-dark')?.addEventListener('change', (e) => {
+    state.darkMode = e.target.checked;
+    document.body.classList.toggle('dark', state.darkMode);
+    persistSettings();
+  });
+
+  document.getElementById('btn-logout')?.addEventListener('click', () => {
     clearSession(ROLE);
     state.user = null;
     state.screen = 'login';
@@ -1419,9 +1260,9 @@ function bindEvents() {
   });
 }
 
-// Initialize app (optional ?screen=<id> query param for direct preview/testing)
+// Initialize app (supports ?screen=<id> for direct preview)
 const urlScreen = new URLSearchParams(window.location.search).get('screen');
-const validScreens = ['login', 'dashboard', 'new_entry', 'visitor_details', 'live', 'history', 'qr', 'reports', 'blocked', 'settings'];
+const validScreens = ['login', 'dashboard', 'live_alert', 'visitor_details', 'visitor_history', 'deliveries', 'complaint', 'notifications', 'profile', 'settings'];
 if (urlScreen && validScreens.includes(urlScreen)) {
   if (urlScreen !== 'login' && !state.user) {
     state.user = {
@@ -1437,8 +1278,8 @@ if (urlScreen && validScreens.includes(urlScreen)) {
   }
   state.screen = urlScreen;
   state.visitors = [...DEMO_VISITORS];
-  state.residents = [...DEMO_FLATS];
-  state.blocked = [...DEMO_BLOCKED];
+  state.deliveries = [...DEMO_DELIVERIES];
+  state.notifications = [...DEMO_NOTIFICATIONS];
   render();
 } else if (state.user) {
   render();
